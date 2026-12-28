@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from backend.db import get_conn
+from backend.db import get_conn, get_current_workspace, reset_current_workspace, set_current_workspace
 from backend.services.ledger import project_case
 from backend.services.plant_normalizer import sync_plant_data_to_active_cases
 from backend.services.rule_engine import run_sla_sweep
@@ -131,7 +131,22 @@ def _update_job(job_id: str, **fields: Any) -> None:
         conn.execute(f"UPDATE background_jobs SET {cols} WHERE job_id = ?", vals)
 
 
-def _execute_job_sync(job_id: str, job_type: str, params: Dict[str, Any], actor_id: str, role: str) -> None:
+def _execute_job_sync(
+    job_id: str,
+    job_type: str,
+    params: Dict[str, Any],
+    actor_id: str,
+    role: str,
+    workspace_id: str = "WS-DEFAULT",
+) -> None:
+    tok = set_current_workspace(workspace_id)
+    try:
+        _execute_job_inner(job_id, job_type, params, actor_id, role)
+    finally:
+        reset_current_workspace(tok)
+
+
+def _execute_job_inner(job_id: str, job_type: str, params: Dict[str, Any], actor_id: str, role: str) -> None:
     _update_job(job_id, status="RUNNING", progress_pct=15, started_at=_now_iso())
     try:
         result: Dict[str, Any] = {}
@@ -214,10 +229,11 @@ def enqueue_background_job(
             """,
             (jid, job_type, jtitle, actor_id, role, pjson, now),
         )
+    ws_id = get_current_workspace()
     if run_async:
-        _EXECUTOR.submit(_execute_job_sync, jid, job_type, params or {}, actor_id, role)
+        _EXECUTOR.submit(_execute_job_sync, jid, job_type, params or {}, actor_id, role, ws_id)
     else:
-        _execute_job_sync(jid, job_type, params or {}, actor_id, role)
+        _execute_job_sync(jid, job_type, params or {}, actor_id, role, ws_id)
     return get_background_job(jid) or {"job_id": jid, "status": "QUEUED"}
 
 

@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DeltaLedger — Platform Operator Console</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', sans-serif; }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen antialiased">
+  <header class="border-b border-slate-800 bg-slate-950/90 backdrop-blur">
+    <div class="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <div class="w-7 h-7 rounded-lg bg-blue-600 flex items-center justify-center text-white font-bold text-xs">DL</div>
+        <span class="font-semibold text-sm">DeltaLedger · Platform Operator</span>
+      </div>
+      <div class="flex items-center gap-3 text-xs">
+        <a href="/" class="text-slate-400 hover:text-white">Landing</a>
+        <a href="/app" class="text-slate-400 hover:text-white">Workspace App</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+    <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 flex flex-wrap items-end gap-3">
+      <div class="flex-1 min-w-[240px]">
+        <label for="platform-key" class="block text-xs font-medium text-slate-300 mb-1.5">Platform Admin Key (`PLATFORM_ADMIN_KEY`)</label>
+        <input id="platform-key" type="password" placeholder="Enter your server PLATFORM_ADMIN_KEY" class="w-full px-3.5 py-2 rounded-lg bg-slate-950 border border-slate-800 text-sm text-white mono focus:outline-none focus:border-blue-500">
+      </div>
+      <button id="btn-load-requests" type="button" class="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold">Load Requests</button>
+    </div>
+
+    <div id="status-msg" class="hidden px-4 py-2.5 rounded-xl text-xs"></div>
+
+    <div class="rounded-2xl border border-slate-800 bg-slate-900/70 overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between">
+        <h2 class="text-sm font-semibold text-white">Workspace Invite Requests</h2>
+        <span id="req-count" class="text-xs text-slate-400 mono">0</span>
+      </div>
+      <div id="requests-table" class="divide-y divide-slate-800"></div>
+    </div>
+  </main>
+
+  <script>
+    const KEY_STORAGE = "deltaledger_platform_key";
+    const keyInput = document.getElementById("platform-key");
+    keyInput.value = sessionStorage.getItem(KEY_STORAGE) || "";
+
+    function showStatus(msg, isErr = false) {
+      const el = document.getElementById("status-msg");
+      el.className = isErr
+        ? "px-4 py-2.5 rounded-xl text-xs bg-rose-950/70 border border-rose-700 text-rose-200"
+        : "px-4 py-2.5 rounded-xl text-xs bg-emerald-950/70 border border-emerald-700 text-emerald-200";
+      el.textContent = msg;
+      el.classList.remove("hidden");
+    }
+
+    function esc(s) {
+      return String(s || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    async function loadRequests() {
+      const key = keyInput.value.trim();
+      if (!key) { showStatus("Enter PLATFORM_ADMIN_KEY first.", true); return; }
+      sessionStorage.setItem(KEY_STORAGE, key);
+      const res = await fetch("/api/access-requests", { headers: { "X-Platform-Admin-Key": key } });
+      const data = await res.json();
+      if (!res.ok) { showStatus(data.detail || "Failed to load requests", true); return; }
+      const reqs = data.requests || [];
+      document.getElementById("req-count").textContent = `${reqs.length} total`;
+      const container = document.getElementById("requests-table");
+      if (!reqs.length) {
+        container.innerHTML = `<div class="p-6 text-center text-xs text-slate-500">No workspace requests yet.</div>`;
+        return;
+      }
+      container.innerHTML = reqs.map((r) => `
+        <div class="p-4 flex flex-wrap items-center justify-between gap-4">
+          <div class="space-y-1 min-w-[240px]">
+            <div class="text-sm font-semibold text-white">${esc(r.company)} <span class="text-xs font-normal text-slate-400">(${esc(r.name)})</span></div>
+            <div class="text-xs text-slate-400 mono">${esc(r.email)} · ${esc(r.request_id)}</div>
+            ${r.notes ? `<div class="text-xs text-slate-300">${esc(r.notes)}</div>` : ""}
+          </div>
+          <div class="flex items-center gap-2">
+            ${r.status === "approved"
+              ? `<span class="px-3 py-1 rounded-lg bg-emerald-950/70 border border-emerald-700 text-emerald-300 text-xs mono font-semibold">${esc(r.invite_code)}</span>`
+              : `<button data-approve="${esc(r.request_id)}" class="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold">Approve &amp; Mint Workspace</button>`}
+          </div>
+        </div>
+      `).join("");
+
+      container.querySelectorAll("[data-approve]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const rid = btn.getAttribute("data-approve");
+          const r = await fetch(`/api/access-requests/${encodeURIComponent(rid)}/approve`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Platform-Admin-Key": key },
+            body: JSON.stringify({ role: "CCB Admin" }),
+          });
+          const out = await r.json();
+          if (!r.ok) { showStatus(out.detail || "Approval failed", true); return; }
+          showStatus(`Approved ${out.company} (${out.workspace_id}) — Invite Code: ${out.invite_code}`);
+          await loadRequests();
+        });
+      });
+    }
+
+    document.getElementById("btn-load-requests").addEventListener("click", loadRequests);
+    if (keyInput.value) loadRequests();
+  </script>
+</body>
+</html>

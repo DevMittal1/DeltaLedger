@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 import json
 import os
 import uuid
@@ -10,7 +11,7 @@ from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -19,7 +20,7 @@ from pydantic import BaseModel
 load_dotenv(os.path.join(os.path.dirname(__file__), ".env"), override=False)
 load_dotenv(override=False)
 
-from backend.db import get_conn, init_db
+from backend.db import get_conn, init_db, reset_current_workspace, set_current_workspace
 from backend.mcp_server import handle_jsonrpc
 from backend.services.ai_orchestrator import handle_ai_command
 from backend.services.auth import (
@@ -120,20 +121,33 @@ def health_check() -> Dict[str, str]:
 FRONTEND_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "frontend")
 
 
-def get_actor(authorization: Optional[str] = Header(default=None)) -> Dict[str, str]:
+@app.middleware("http")
+async def workspace_context_middleware(request: Request, call_next):
+    tok = set_current_workspace("WS-DEFAULT")
+    try:
+        return await call_next(request)
+    finally:
+        reset_current_workspace(tok)
+
+
+async def get_actor(authorization: Optional[str] = Header(default=None)) -> Dict[str, str]:
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(status_code=401, detail="Authentication required (Bearer token missing)")
     token = authorization.split(" ", 1)[1].strip()
     try:
         claims = decode_access_token(token)
-        return {
-            "role": claims["role"],
-            "actor_id": claims["sub"],
-            "email": claims["email"],
-            "name": claims["name"],
-        }
     except Exception as exc:
         raise HTTPException(status_code=401, detail="Invalid or expired session token") from exc
+    ws_id = claims.get("ws") or "WS-DEFAULT"
+    set_current_workspace(ws_id)
+    return {
+        "role": claims["role"],
+        "actor_id": claims["sub"],
+        "email": claims["email"],
+        "name": claims["name"],
+        "workspace_id": ws_id,
+        "workspace_name": claims.get("ws_name") or ws_id,
+    }
 
 
 def require_writer(actor: Dict[str, str] = Depends(get_actor)) -> Dict[str, str]:
@@ -146,6 +160,15 @@ def require_admin(actor: Dict[str, str] = Depends(get_actor)) -> Dict[str, str]:
     if actor["role"] != "CCB Admin":
         raise HTTPException(status_code=403, detail="CCB Admin role required.")
     return actor
+
+
+def require_platform_admin(x_platform_admin_key: Optional[str] = Header(default=None)) -> str:
+    expected = (os.environ.get("PLATFORM_ADMIN_KEY") or "").strip()
+    if not expected:
+        raise HTTPException(status_code=503, detail="PLATFORM_ADMIN_KEY is not configured on the server.")
+    if not x_platform_admin_key or not hmac.compare_digest(x_platform_admin_key.strip(), expected):
+        raise HTTPException(status_code=401, detail="Invalid Platform Admin Key.")
+    return "platform-owner"
 
 
 class SignupReq(BaseModel):
@@ -197,20 +220,30 @@ def auth_signin(req: SigninReq) -> Dict[str, Any]:
 
 @app.get("/api/auth/me")
 def auth_me(actor: Dict[str, str] = Depends(get_actor)) -> Dict[str, Any]:
-    return {"user": {"user_id": actor["actor_id"], "email": actor["email"], "name": actor["name"], "role": actor["role"]}, "valid_roles": VALID_ROLES}
+    return {
+        "user": {
+            "user_id": actor["actor_id"],
+            "email": actor["email"],
+            "name": actor["name"],
+            "role": actor["role"],
+            "workspace_id": actor["workspace_id"],
+            "workspace_name": actor["workspace_name"],
+        },
+        "valid_roles": VALID_ROLES,
+    }
 
 
 @app.post("/api/auth/invites")
 def auth_create_invite(req: CreateInviteReq, actor: Dict[str, str] = Depends(require_admin)) -> Dict[str, Any]:
     try:
-        return create_invite(req.role, actor["email"])
+        return create_invite(req.role, actor["email"], workspace_id=actor["workspace_id"])
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.get("/api/auth/invites")
 def auth_list_invites(actor: Dict[str, str] = Depends(require_admin)) -> Dict[str, Any]:
-    return {"invites": list_invites()}
+    return {"invites": list_invites(workspace_id=actor["workspace_id"])}
 
 
 @app.post("/api/access-requests")
@@ -222,14 +255,18 @@ def public_submit_access_request(req: AccessRequestReq) -> Dict[str, Any]:
 
 
 @app.get("/api/access-requests")
-def admin_list_access_requests(actor: Dict[str, str] = Depends(require_admin)) -> Dict[str, Any]:
+def platform_list_access_requests(_: str = Depends(require_platform_admin)) -> Dict[str, Any]:
     return {"requests": list_access_requests()}
 
 
 @app.post("/api/access-requests/{request_id}/approve")
-def admin_approve_access_request(request_id: str, req: CreateInviteReq, actor: Dict[str, str] = Depends(require_admin)) -> Dict[str, Any]:
+def platform_approve_access_request(
+    request_id: str,
+    req: CreateInviteReq,
+    operator: str = Depends(require_platform_admin),
+) -> Dict[str, Any]:
     try:
-        return approve_access_request(request_id, actor["email"], req.role)
+        return approve_access_request(request_id, operator, req.role)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
@@ -1148,6 +1185,11 @@ def serve_landing() -> FileResponse:
 @app.get("/app")
 def serve_frontend() -> FileResponse:
     return FileResponse(os.path.join(FRONTEND_DIR, "index.html"))
+
+
+@app.get("/platform")
+def serve_platform_console() -> FileResponse:
+    return FileResponse(os.path.join(FRONTEND_DIR, "platform.html"))
 
 
 @app.get("/favicon.ico")

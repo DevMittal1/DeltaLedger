@@ -10,6 +10,7 @@ import os
 import re
 import sqlite3
 from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any, Iterator, Optional, Sequence, Tuple
 
 import psycopg
@@ -20,6 +21,33 @@ DEFAULT_DB_PATH = os.environ.get(
     "CHANGEFLOW_DB_PATH",
     os.path.join(os.path.dirname(os.path.dirname(__file__)), "changeflow.db"),
 )
+
+_ctx_workspace_id: ContextVar[str] = ContextVar("deltaledger_workspace_id", default="WS-DEFAULT")
+_INITIALIZED_WORKSPACES: set[str] = set()
+
+
+def get_current_workspace() -> str:
+    return _ctx_workspace_id.get() or "WS-DEFAULT"
+
+
+def set_current_workspace(workspace_id: Optional[str]):
+    return _ctx_workspace_id.set((workspace_id or "WS-DEFAULT").strip() or "WS-DEFAULT")
+
+
+def reset_current_workspace(token) -> None:
+    _ctx_workspace_id.reset(token)
+
+
+def _clean_ws_slug(workspace_id: str) -> str:
+    return re.sub(r"[^a-z0-9_]", "_", workspace_id.lower())
+
+
+def _workspace_sqlite_path(workspace_id: str, base_path: Optional[str] = None) -> str:
+    base = base_path or DEFAULT_DB_PATH
+    if not workspace_id or workspace_id == "WS-DEFAULT":
+        return base
+    base_dir = os.path.dirname(base) or "."
+    return os.path.join(base_dir, f"ws_{_clean_ws_slug(workspace_id)}.db")
 
 
 def _get_database_url(db_path: Optional[str] = None) -> str:
@@ -351,18 +379,26 @@ CREATE TABLE IF NOT EXISTS background_jobs (
     finished_at          TEXT
 );
 
+CREATE TABLE IF NOT EXISTS workspaces (
+    workspace_id         TEXT PRIMARY KEY,
+    name                 TEXT NOT NULL,
+    created_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+
 CREATE TABLE IF NOT EXISTS users (
     user_id              TEXT PRIMARY KEY,
     email                TEXT UNIQUE NOT NULL,
     name                 TEXT NOT NULL,
     password_hash        TEXT NOT NULL,
     role                 TEXT NOT NULL DEFAULT 'SQE Quality',
+    workspace_id         TEXT NOT NULL DEFAULT 'WS-DEFAULT',
     created_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
 
 CREATE TABLE IF NOT EXISTS invites (
     invite_code          TEXT PRIMARY KEY,
     role                 TEXT NOT NULL,
+    workspace_id         TEXT NOT NULL DEFAULT 'WS-DEFAULT',
     created_by           TEXT NOT NULL,
     used_by              TEXT,
     used_at              TEXT,
@@ -382,6 +418,18 @@ CREATE TABLE IF NOT EXISTS access_requests (
 """
 
 
+def _ensure_auth_columns_pg(cur: Any) -> None:
+    cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT 'WS-DEFAULT'")
+    cur.execute("ALTER TABLE invites ADD COLUMN IF NOT EXISTS workspace_id TEXT NOT NULL DEFAULT 'WS-DEFAULT'")
+
+
+def _ensure_auth_columns_sqlite(conn: sqlite3.Connection) -> None:
+    for tbl in ("users", "invites"):
+        cols = {r[1] for r in conn.execute(f"PRAGMA table_info({tbl})").fetchall()}
+        if cols and "workspace_id" not in cols:
+            conn.execute(f"ALTER TABLE {tbl} ADD COLUMN workspace_id TEXT NOT NULL DEFAULT 'WS-DEFAULT'")
+
+
 def init_db(db_path: Optional[str] = None) -> str:
     """Initialize all ChangeFlow tables and append-only ledger triggers."""
     if _is_postgres(db_path):
@@ -393,6 +441,7 @@ def init_db(db_path: Optional[str] = None) -> str:
             with conn.cursor() as cur:
                 cur.execute(_PG_SCHEMA)
                 cur.execute(pg_shared)
+                _ensure_auth_columns_pg(cur)
             conn.commit()
         return url
 
@@ -401,15 +450,50 @@ def init_db(db_path: Optional[str] = None) -> str:
     conn.row_factory = sqlite3.Row
     try:
         conn.executescript(_SQLITE_SCHEMA + "\n" + _SHARED_TABLES_SQL)
+        _ensure_auth_columns_sqlite(conn)
         conn.commit()
     finally:
         conn.close()
     return path
 
 
+def init_workspace_db(workspace_id: str, db_path: Optional[str] = None) -> None:
+    """Lazily initialize an isolated schema (Postgres) or SQLite file for a tenant workspace."""
+    if not workspace_id or workspace_id == "WS-DEFAULT":
+        return
+    cache_key = f"{_get_database_url(db_path) or DEFAULT_DB_PATH}:{workspace_id}"
+    if cache_key in _INITIALIZED_WORKSPACES:
+        return
+
+    if _is_postgres(db_path):
+        schema = f"ws_{_clean_ws_slug(workspace_id)}"
+        pg_shared = _translate_sql_for_pg(_SHARED_TABLES_SQL).replace(
+            "INTEGER PRIMARY KEY AUTOINCREMENT", "SERIAL PRIMARY KEY"
+        )
+        with psycopg.connect(_get_database_url(db_path)) as conn:
+            with conn.cursor() as cur:
+                cur.execute(f"CREATE SCHEMA IF NOT EXISTS {schema}")
+                cur.execute(f"SET search_path TO {schema}")
+                cur.execute(_PG_SCHEMA)
+                cur.execute(pg_shared)
+            conn.commit()
+        _INITIALIZED_WORKSPACES.add(cache_key)
+        return
+
+    ws_path = _workspace_sqlite_path(workspace_id, db_path)
+    conn = sqlite3.connect(ws_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        conn.executescript(_SQLITE_SCHEMA + "\n" + _SHARED_TABLES_SQL)
+        conn.commit()
+    finally:
+        conn.close()
+    _INITIALIZED_WORKSPACES.add(cache_key)
+
+
 @contextmanager
-def get_conn(db_path: Optional[str] = None) -> Iterator[Any]:
-    """Context manager yielding a PostgreSQL (if DATABASE_URL is set) or SQLite connection."""
+def get_shared_conn(db_path: Optional[str] = None) -> Iterator[Any]:
+    """Context manager for shared platform/auth tables (users, invites, workspaces, access_requests)."""
     if _is_postgres(db_path):
         pg_conn = psycopg.connect(_get_database_url(db_path))
         wrapper = _PgConnWrapper(pg_conn)
@@ -424,6 +508,48 @@ def get_conn(db_path: Optional[str] = None) -> Iterator[Any]:
         return
 
     path = db_path or DEFAULT_DB_PATH
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys=ON;")
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+@contextmanager
+def get_conn(db_path: Optional[str] = None) -> Iterator[Any]:
+    """Context manager yielding a workspace-isolated PostgreSQL or SQLite connection."""
+    ws_id = get_current_workspace()
+    if _is_postgres(db_path):
+        if ws_id != "WS-DEFAULT":
+            init_workspace_db(ws_id, db_path)
+        pg_conn = psycopg.connect(_get_database_url(db_path))
+        wrapper = _PgConnWrapper(pg_conn)
+        try:
+            if ws_id != "WS-DEFAULT":
+                schema = f"ws_{_clean_ws_slug(ws_id)}"
+                with pg_conn.cursor() as cur:
+                    cur.execute(f"SET search_path TO {schema}")
+            yield wrapper
+            pg_conn.commit()
+        except Exception:
+            pg_conn.rollback()
+            raise
+        finally:
+            pg_conn.close()
+        return
+
+    if db_path is not None:
+        path = db_path
+    else:
+        if ws_id != "WS-DEFAULT":
+            init_workspace_db(ws_id)
+        path = _workspace_sqlite_path(ws_id)
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys=ON;")

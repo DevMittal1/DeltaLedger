@@ -1527,37 +1527,8 @@ function closeAuthModal() {
 
 async function loadInvites() {
   const listEl = document.getElementById("invite-list");
-  const reqEl = document.getElementById("access-requests-list");
   try {
-    const [invData, reqData] = await Promise.all([api("/api/auth/invites"), api("/api/access-requests")]);
-    const requests = reqData.requests || [];
-    reqEl.innerHTML = requests.length
-      ? requests.map((r) => `
-          <div class="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border border-slate-200 bg-white">
-            <div class="min-w-0">
-              <div class="font-medium text-slate-800 truncate">${esc(r.name)} · <span class="text-slate-500">${esc(r.company)}</span></div>
-              <div class="text-[11px] text-slate-500 truncate">${esc(r.email)}</div>
-            </div>
-            ${r.status === "approved"
-              ? `<span class="mono text-[11px] font-semibold text-emerald-700 shrink-0">${esc(r.invite_code)}</span>`
-              : `<button type="button" data-approve-req="${esc(r.request_id)}" class="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-medium shrink-0">Approve Admin</button>`}
-          </div>
-        `).join("")
-      : `<div class="text-slate-400 text-center py-2">No pending access requests.</div>`;
-    reqEl.querySelectorAll("[data-approve-req]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const rid = btn.getAttribute("data-approve-req");
-        const res = await api(`/api/access-requests/${encodeURIComponent(rid)}/approve`, {
-          method: "POST",
-          body: JSON.stringify({ role: "CCB Admin" }),
-        });
-        document.getElementById("invite-generated-code").textContent = res.invite_code;
-        document.getElementById("invite-generated-box").classList.remove("hidden");
-        showToast(`Approved ${res.email} with code ${res.invite_code}`, "info");
-        await loadInvites();
-      });
-    });
-
+    const invData = await api("/api/auth/invites");
     const invites = invData.invites || [];
     listEl.innerHTML = invites.length
       ? invites.map((inv) => `

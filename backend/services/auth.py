@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional
 
 import jwt
 
-from backend.db import get_conn
+from backend.db import get_shared_conn, init_workspace_db
 
 
 VALID_ROLES = [
@@ -55,6 +55,8 @@ def create_access_token(user: Dict[str, Any]) -> str:
         "email": user["email"],
         "name": user["name"],
         "role": user["role"],
+        "ws": user.get("workspace_id", "WS-DEFAULT"),
+        "ws_name": user.get("workspace_name", "Default Workspace"),
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(hours=JWT_EXPIRE_HOURS)).timestamp()),
     }
@@ -66,7 +68,7 @@ def decode_access_token(token: str) -> Dict[str, Any]:
 
 
 def get_auth_status() -> Dict[str, Any]:
-    with get_conn() as conn:
+    with get_shared_conn() as conn:
         row = conn.execute("SELECT COUNT(*) AS cnt FROM users").fetchone()
         count = int(row["cnt"]) if row else 0
     return {
@@ -75,22 +77,23 @@ def get_auth_status() -> Dict[str, Any]:
     }
 
 
-def create_invite(role: str, created_by: str) -> Dict[str, Any]:
+def create_invite(role: str, created_by: str, workspace_id: str = "WS-DEFAULT") -> Dict[str, Any]:
     if role not in VALID_ROLES:
         raise ValueError(f"Invalid role. Must be one of: {', '.join(VALID_ROLES)}")
     code = f"DL-{secrets.token_hex(2).upper()}-{secrets.token_hex(2).upper()}"
-    with get_conn() as conn:
+    with get_shared_conn() as conn:
         conn.execute(
-            "INSERT INTO invites (invite_code, role, created_by) VALUES (?, ?, ?)",
-            (code, role, created_by),
+            "INSERT INTO invites (invite_code, role, workspace_id, created_by) VALUES (?, ?, ?, ?)",
+            (code, role, workspace_id, created_by),
         )
-    return {"invite_code": code, "role": role, "created_by": created_by}
+    return {"invite_code": code, "role": role, "workspace_id": workspace_id, "created_by": created_by}
 
 
-def list_invites() -> List[Dict[str, Any]]:
-    with get_conn() as conn:
+def list_invites(workspace_id: str = "WS-DEFAULT") -> List[Dict[str, Any]]:
+    with get_shared_conn() as conn:
         rows = conn.execute(
-            "SELECT invite_code, role, created_by, used_by, used_at, created_at FROM invites ORDER BY created_at DESC LIMIT 50"
+            "SELECT invite_code, role, workspace_id, created_by, used_by, used_at, created_at FROM invites WHERE workspace_id = ? ORDER BY created_at DESC LIMIT 50",
+            (workspace_id,),
         ).fetchall()
     return [dict(r) for r in rows]
 
@@ -102,7 +105,7 @@ def submit_access_request(name: str, email: str, company: str, notes: str = "") 
     if not name.strip() or not company.strip():
         raise ValueError("Name and company/workspace are required")
     rid = f"REQ-{uuid.uuid4().hex[:8].upper()}"
-    with get_conn() as conn:
+    with get_shared_conn() as conn:
         conn.execute(
             "INSERT INTO access_requests (request_id, name, email, company, notes) VALUES (?, ?, ?, ?, ?)",
             (rid, name.strip(), clean_email, company.strip(), notes.strip()),
@@ -111,24 +114,43 @@ def submit_access_request(name: str, email: str, company: str, notes: str = "") 
 
 
 def list_access_requests() -> List[Dict[str, Any]]:
-    with get_conn() as conn:
+    with get_shared_conn() as conn:
         rows = conn.execute(
             "SELECT request_id, name, email, company, notes, status, invite_code, created_at FROM access_requests ORDER BY created_at DESC LIMIT 50"
         ).fetchall()
     return [dict(r) for r in rows]
 
 
-def approve_access_request(request_id: str, approved_by: str, role: str = "CCB Admin") -> Dict[str, Any]:
-    inv = create_invite(role, approved_by)
-    with get_conn() as conn:
-        row = conn.execute("SELECT email, company FROM access_requests WHERE request_id = ?", (request_id,)).fetchone()
+def approve_access_request(request_id: str, approved_by: str = "platform-owner", role: str = "CCB Admin") -> Dict[str, Any]:
+    with get_shared_conn() as conn:
+        row = conn.execute("SELECT email, company, status, invite_code FROM access_requests WHERE request_id = ?", (request_id,)).fetchone()
         if not row:
             raise ValueError("Access request not found")
+        if row["status"] == "approved" and row["invite_code"]:
+            return {
+                "request_id": request_id,
+                "email": row["email"],
+                "company": row["company"],
+                "invite_code": row["invite_code"],
+                "role": role,
+            }
+        ws_id = f"WS-{uuid.uuid4().hex[:8].upper()}"
+        conn.execute("INSERT INTO workspaces (workspace_id, name) VALUES (?, ?)", (ws_id, row["company"]))
+    init_workspace_db(ws_id)
+    inv = create_invite(role, approved_by, workspace_id=ws_id)
+    with get_shared_conn() as conn:
         conn.execute(
             "UPDATE access_requests SET status = 'approved', invite_code = ? WHERE request_id = ?",
             (inv["invite_code"], request_id),
         )
-    return {"request_id": request_id, "email": row["email"], "company": row["company"], "invite_code": inv["invite_code"], "role": role}
+    return {
+        "request_id": request_id,
+        "email": row["email"],
+        "company": row["company"],
+        "workspace_id": ws_id,
+        "invite_code": inv["invite_code"],
+        "role": role,
+    }
 
 
 def signup_user(
@@ -148,7 +170,7 @@ def signup_user(
     pw_hash = hash_password(password)
     clean_name = name.strip() or clean_email.split("@")[0]
 
-    with get_conn() as conn:
+    with get_shared_conn() as conn:
         existing = conn.execute("SELECT 1 FROM users WHERE email = ?", (clean_email,)).fetchone()
         if existing:
             raise ValueError("An account with this email already exists")
@@ -158,40 +180,59 @@ def signup_user(
 
         if user_count == 0:
             assigned_role = role if role in VALID_ROLES else "CCB Admin"
+            ws_id = "WS-DEFAULT"
+            ws_name = "Default Workspace"
+            conn.execute("INSERT OR IGNORE INTO workspaces (workspace_id, name) VALUES (?, ?)", (ws_id, ws_name))
         else:
             code = (invite_code or "").strip().upper()
             if not code:
                 raise PermissionError("Public signup is disabled. An invite code from a CCB Admin is required.")
             inv = conn.execute(
-                "SELECT invite_code, role, used_by FROM invites WHERE invite_code = ?",
+                "SELECT invite_code, role, workspace_id, used_by FROM invites WHERE invite_code = ?",
                 (code,),
             ).fetchone()
             if not inv or inv["used_by"] is not None:
                 raise PermissionError("Invalid or already-used invite code.")
             assigned_role = inv["role"]
+            ws_id = inv["workspace_id"] or "WS-DEFAULT"
+            ws_row = conn.execute("SELECT name FROM workspaces WHERE workspace_id = ?", (ws_id,)).fetchone()
+            ws_name = ws_row["name"] if ws_row else ws_id
             conn.execute(
                 "UPDATE invites SET used_by = ?, used_at = ? WHERE invite_code = ?",
                 (clean_email, datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), code),
             )
 
         conn.execute(
-            "INSERT INTO users (user_id, email, name, password_hash, role) VALUES (?, ?, ?, ?, ?)",
-            (uid, clean_email, clean_name, pw_hash, assigned_role),
+            "INSERT INTO users (user_id, email, name, password_hash, role, workspace_id) VALUES (?, ?, ?, ?, ?, ?)",
+            (uid, clean_email, clean_name, pw_hash, assigned_role, ws_id),
         )
-    user = {"user_id": uid, "email": clean_email, "name": clean_name, "role": assigned_role}
+    init_workspace_db(ws_id)
+    user = {
+        "user_id": uid,
+        "email": clean_email,
+        "name": clean_name,
+        "role": assigned_role,
+        "workspace_id": ws_id,
+        "workspace_name": ws_name,
+    }
     return {"token": create_access_token(user), "user": user}
 
 
 def signin_user(email: str, password: str) -> Dict[str, Any]:
     clean_email = email.strip().lower()
-    with get_conn() as conn:
+    with get_shared_conn() as conn:
         row = conn.execute("SELECT * FROM users WHERE email = ?", (clean_email,)).fetchone()
-    if not row or not verify_password(password, row["password_hash"]):
-        raise PermissionError("Invalid email or password")
+        if not row or not verify_password(password, row["password_hash"]):
+            raise PermissionError("Invalid email or password")
+        ws_id = row["workspace_id"] if "workspace_id" in row.keys() and row["workspace_id"] else "WS-DEFAULT"
+        ws_row = conn.execute("SELECT name FROM workspaces WHERE workspace_id = ?", (ws_id,)).fetchone()
+        ws_name = ws_row["name"] if ws_row else ws_id
     user = {
         "user_id": row["user_id"],
         "email": row["email"],
         "name": row["name"],
         "role": row["role"],
+        "workspace_id": ws_id,
+        "workspace_name": ws_name,
     }
     return {"token": create_access_token(user), "user": user}

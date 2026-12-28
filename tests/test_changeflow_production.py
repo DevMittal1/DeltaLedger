@@ -238,12 +238,14 @@ def _signup_headers(
     return {"Authorization": f"Bearer {r.json()['token']}"}
 
 
-def test_api_rbac_and_grounded_copilot(temp_db):
+def test_api_rbac_and_grounded_copilot(temp_db, monkeypatch):
+    monkeypatch.setenv("PLATFORM_ADMIN_KEY", "test-platform-key")
     client = TestClient(app)
 
-    # Landing page & Workspace app serve 200
+    # Landing page, Workspace app, & Platform operator page serve 200
     assert client.get("/").status_code == 200
     assert client.get("/app").status_code == 200
+    assert client.get("/platform").status_code == 200
 
     # Protected API routes reject unauthenticated requests
     assert client.get("/api/workspace").status_code == 401
@@ -262,18 +264,28 @@ def test_api_rbac_and_grounded_copilot(temp_db):
     # Additional users require an admin-issued invite code
     auditor_headers = _signup_headers(client, "auditor@test.io", "Read-Only Auditor", "Auditor", admin_headers=admin_headers)
 
-    # Landing page access request -> admin approval -> workspace admin signup
+    # Landing page access request -> Platform Operator approval -> Isolated multi-tenant workspace
     r_req = client.post(
         "/api/access-requests",
         json={"name": "New Plant Admin", "email": "plant@oem.com", "company": "OEM Plant 2", "notes": "50 PCNs/qtr"},
     )
     assert r_req.status_code == 200
     req_id = r_req.json()["request_id"]
+    # Customer CCB Admin cannot access platform waitlist requests
     assert client.get("/api/access-requests").status_code == 401
-    assert client.get("/api/access-requests", headers=auditor_headers).status_code == 403
-    r_app = client.post(f"/api/access-requests/{req_id}/approve", headers=admin_headers, json={"role": "CCB Admin"})
+    assert client.get("/api/access-requests", headers=admin_headers).status_code == 401
+    # Platform Operator with PLATFORM_ADMIN_KEY can list & approve
+    r_plat_list = client.get("/api/access-requests", headers={"X-Platform-Admin-Key": "test-platform-key"})
+    assert r_plat_list.status_code == 200
+    r_app = client.post(
+        f"/api/access-requests/{req_id}/approve",
+        headers={"X-Platform-Admin-Key": "test-platform-key"},
+        json={"role": "CCB Admin"},
+    )
     assert r_app.status_code == 200
-    assert r_app.json()["invite_code"].startswith("DL-")
+    ws2_invite = r_app.json()["invite_code"]
+    assert ws2_invite.startswith("DL-")
+    assert r_app.json()["workspace_id"].startswith("WS-")
 
     # Create case as CCB Admin
     r_create = client.post(
@@ -306,3 +318,14 @@ def test_api_rbac_and_grounded_copilot(temp_db):
     assert r_ai.status_code == 200
     body = r_ai.json()
     assert any("EVT-" in c for c in body["citations"])
+
+    # Multi-tenant isolation: Workspace 2 admin signs up and does NOT see Workspace 1's PCN-2026-API-01
+    r_ws2_signup = client.post(
+        "/api/auth/signup",
+        json={"email": "plant@oem.com", "password": "password123", "name": "New Plant Admin", "invite_code": ws2_invite},
+    )
+    assert r_ws2_signup.status_code == 200
+    ws2_headers = {"Authorization": f"Bearer {r_ws2_signup.json()['token']}"}
+    r_ws2_space = client.get("/api/workspace", headers=ws2_headers)
+    assert r_ws2_space.status_code == 200
+    assert r_ws2_space.json()["cases"] == []
