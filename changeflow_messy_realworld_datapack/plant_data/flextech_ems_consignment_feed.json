@@ -1,0 +1,66 @@
+{
+  "partner": "FlexTech EMS Global",
+  "generated_at": "2026-12-28T03:30:00Z",
+  "sites": [
+    {
+      "site_code": "FT-PNQ",
+      "linked_plant": "IN01",
+      "inventory": [
+        {
+          "ipn": "IPN-10042",
+          "mpn": "STM32F407VGT6TR",
+          "qty_ea": 3200,
+          "ownership": "CONSIGNMENT",
+          "date_codes": [
+            "2640"
+          ],
+          "lifecycle_alert": null
+        },
+        {
+          "ipn": "IPN-30114",
+          "mpn": "C0805C104K5RACTU",
+          "qty_ea": 16000,
+          "ownership": "TURNKEY",
+          "date_codes": [
+            "2644",
+            "2645"
+          ],
+          "lifecycle_alert": "EOL_ANNOUNCED"
+        }
+      ]
+    },
+    {
+      "site_code": "FT-MAA",
+      "linked_plant": "IN02",
+      "inventory": [
+        {
+          "ipn": "IPN-10042",
+          "mpn": "STM32F407VGT6",
+          "qty_ea": 4500,
+          "ownership": "CONSIGNMENT",
+          "date_codes": [
+            "2638",
+            "2639"
+          ],
+          "lifecycle_alert": null
+        }
+      ]
+    },
+    {
+      "site_code": "FT-PEN",
+      "linked_plant": "IN01",
+      "inventory": [
+        {
+          "ipn": "IPN-10088",
+          "mpn": "TPS54331DR",
+          "qty_ea": 8500,
+          "ownership": "TURNKEY",
+          "date_codes": [
+            "2635"
+          ],
+          "lifecycle_alert": "NRND_NO_OFFICIAL_PCN"
+        }
+      ]
+    }
+  ]
+}

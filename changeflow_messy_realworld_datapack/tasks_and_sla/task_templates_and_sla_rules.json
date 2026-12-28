@@ -1,0 +1,55 @@
+{
+  "version": "1.0",
+  "rules": [
+    {
+      "trigger_event": "SCHEDULE_SLIP",
+      "condition": "delta_weeks > 0",
+      "stale_approval_scopes": [
+        "LTB_PO",
+        "HOLD_LETTER"
+      ],
+      "spawn_task": {
+        "title_template": "Recalculate LTB quantity & extend Hold Letter (+{delta_weeks}w slip)",
+        "role": "Buyer / Planner",
+        "priority": "Blocking",
+        "sla_hours": 48,
+        "escalate_after_hours": 72
+      }
+    },
+    {
+      "trigger_event": "READING_FAIL",
+      "condition": "category in ['AOI', 'Reflow', 'Feeder', 'Stencil']",
+      "stale_approval_scopes": [
+        "PRODUCTION_RELEASE"
+      ],
+      "spawn_task": {
+        "title_template": "Remediate {category} failure ({actual} vs {target}) on golden boards",
+        "role": "SMT Process",
+        "priority": "Blocking",
+        "sla_hours": 24,
+        "escalate_after_hours": 48
+      }
+    },
+    {
+      "trigger_event": "MISSING_PLANT_BURN",
+      "condition": "weekly_burn is NULL or ERROR",
+      "stale_approval_scopes": [],
+      "spawn_task": {
+        "title_template": "Confirm missing weekly burn rate for {ipn} at {plant}",
+        "role": "Plant Planner (Fallback: Unassigned)",
+        "priority": "Blocking",
+        "sla_hours": 24,
+        "escalate_after_hours": 48
+      }
+    },
+    {
+      "trigger_event": "DOA_BREACH",
+      "condition": "ncnr_usd > plant_playbook.ncnrCapUsd OR eo_usd > plant_playbook.eoWriteOffCapUsd",
+      "stale_approval_scopes": [],
+      "spawn_approval": {
+        "route_by": "employee_doa_matrix.csv (first ACTIVE approver whose cap >= amount, respecting OOO_Delegate_ID)",
+        "separate_eo_gate": true
+      }
+    }
+  ]
+}

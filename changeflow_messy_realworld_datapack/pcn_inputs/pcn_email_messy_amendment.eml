@@ -1,0 +1,15 @@
+From: "ApexSemi PCN Desk" <pcn-alerts@apexsemi.example>
+To: quality-intake@plantops.example, v.joshi@plantops.example
+Date: Mon, 28 Dec 2026 11:12:44 +0530
+Subject: RE: [AMENDMENT #1] PCN-2026-ST-0841 — Fab 7 Sample Schedule Slip & Matte Sn Note
+
+Hi Team,
+
+Please treat this as Amendment #1 to PCN-2026-ST-0841 (previously issued 10-Dec-2026).
+
+1. Fab 7 (Crolles) engineering sample shipment for STM32F407VGT6 / STM32F407VGT6TR is delayed by +3 weeks (new ETA: Feb 18, 2027) due to wafer sort tester capacity.
+2. Leadframe finish change from NiPdAu to 100% Matte Sn remains unchanged. Recommended J-STD-002 steam aging = 8 hours.
+3. LTB cutoff stays 15/03/2027 unless formal Hold Letter is countersigned before 09-Jan-2027. Note: LTB unit price revised from $4.62 to $4.85 for quantities > 20,000 EA.
+
+Regards,
+ApexSemi Customer Quality

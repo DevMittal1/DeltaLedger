@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "changeflow"
+version = "1.0.0"
+description = "ChangeFlow — Folder-First PCN-to-Readiness Platform"
+requires-python = ">=3.12"
+dependencies = [
+    "aiosqlite>=0.22.1",
+    "fastapi>=0.115.0",
+    "google-adk>=1.0.0",
+    "google-genai>=1.0.0",
+    "httpx>=0.28.0",
+    "mcp>=1.0.0",
+    "pydantic>=2.10.0",
+    "pypdf>=5.0.0",
+    "python-dotenv>=1.0.0",
+    "python-multipart>=0.0.18",
+    "uvicorn>=0.34.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[tool.setuptools.packages.find]
+include = ["backend*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-q"

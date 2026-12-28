@@ -1,0 +1,30 @@
+services:
+  changeflow:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: changeflow-app
+    ports:
+      - "${PORT:-8000}:8000"
+    env_file:
+      - path: ./backend/.env
+        required: false
+      - path: ./.env
+        required: false
+    environment:
+      CHANGEFLOW_DB_PATH: /app/data/changeflow.db
+      CHANGEFLOW_UPLOAD_DIR: /app/data/uploads
+      CHANGEFLOW_SLA_INTERVAL_SEC: ${CHANGEFLOW_SLA_INTERVAL_SEC:-300}
+      CHANGEFLOW_CORS_ORIGINS: ${CHANGEFLOW_CORS_ORIGINS:-*}
+    volumes:
+      - changeflow_data:/app/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  changeflow_data:

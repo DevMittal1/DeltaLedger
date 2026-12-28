@@ -1,0 +1,9 @@
+Plant_Code,IPN,Demand_Horizon,Qty,Bucket_Unit,Confidence,Owner_Note
+IN01,IPN-10042,2027-Q1,2840,PER_WEEK,HIGH,EV Inverter ramp confirmed
+IN02,IPN-10042,2027-Q1,6500,PER_MONTH,MEDIUM,Divide by 4.33 for weekly (~1500/wk)
+DE01,IPN-10042,2027-Q1,NULL,PER_WEEK,MISSING,Stuttgart planner on holiday - confirm ASAP
+IN01,IPN-10088,2027-Q1,3200,PER_WEEK,HIGH,24V Aux Buck steady
+IN02,IPN-10088,2027-Q1,#REF!,PER_WEEK,ERROR,Broken Excel link from Q4 sheet
+IN01,IPN-30114,2027-Q1,18000,PER_WEEK,HIGH,Shared across 4 PCBAs
+DE01,IPN-10099,2027-Q1,900,PER_WEEK,HIGH,Mechatronics Gen2
+MX01,IPN-10099,2027-Q1,N/A,PER_WEEK,MISSING,New line qualification pending

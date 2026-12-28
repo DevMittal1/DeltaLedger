@@ -1,0 +1,10 @@
+Employee_ID,Name,Email,Role,Primary_Plants,Status,OOO_Delegate_ID,NCNR_LTB_Cap_USD,EO_WriteOff_Cap_USD,Escalation_Manager_ID,Notify_Channel
+EMP-101,Priya Menon,priya.menon@plantops.example,SQE Quality,IN01;IN02,ACTIVE,,0,0,EMP-105,Email+Slack
+EMP-102,Vikram Joshi,vikram.joshi@plantops.example,Buyer / Planner,IN01,ACTIVE,,25000,0,EMP-106,Email+Slack
+EMP-103,Arjun Patel,arjun.patel@plantops.example,SMT Process,IN01,ACTIVE,,0,0,EMP-105,Slack+WhatsApp
+EMP-104,Neha Verma,neha.verma@plantops.example,Finance Controller,IN01;IN02;DE01,ACTIVE,,100000,15000,EMP-107,Email
+EMP-105,Sandeep Rao,sandeep.rao@plantops.example,Plant Quality Head,IN01,ACTIVE,,0,5000,EMP-107,Email
+EMP-106,Rohan Nair,rohan.nair@plantops.example,Commodity Manager,IN01;IN02,OOO_UNTIL_2027-01-04,EMP-102,50000,2500,EMP-107,Email
+EMP-107,Ananya Deshmukh,ananya.d@plantops.example,VP Operations & Finance,ALL,ACTIVE,,500000,50000,BOARD,Email
+EMP-108,Klaus Muller,klaus.muller@plantops.example,Plant Planner,DE01,OOO_UNTIL_2027-01-02,EMP-109,25000,0,EMP-107,Email
+EMP-109,Lena Weber,lena.weber@plantops.example,Backup Planner,DE01,ACTIVE,,15000,0,EMP-108,Email+Slack

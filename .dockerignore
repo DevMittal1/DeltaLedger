@@ -1,0 +1,36 @@
+# Git & VCS
+.git
+.gitignore
+
+# Virtual environments & caches
+.venv
+venv
+__pycache__
+*.py[cod]
+.pytest_cache
+.mypy_cache
+.ruff_cache
+
+# Secrets & local env
+.env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+
+# Local runtime state
+changeflow.db*
+*.db
+*.db-wal
+*.db-shm
+backend/uploads/*
+data/
+
+# Dev-only / reference docs not needed in runtime image
+tests/
+evals/
+*.pdf
+changeflow_v9_folder_first_pcn_platform.html
+.DS_Store
+.vscode
+.idea

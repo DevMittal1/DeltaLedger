@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ChangeFlow — Folder-First PCN-to-Readiness Platform</title>
+  <meta name="description" content="Folder-first PCN-to-Readiness orchestration platform for manufacturing with an append-only event ledger, configurable plant playbooks, and multimodal intake." />
+  <meta name="theme-color" content="#1D4ED8" />
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
+  <link rel="apple-touch-icon" href="/static/favicon.svg" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
+    body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: #F8FAFC; color: #0F172A; }
+    .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace; }
+    .tree-scroll::-webkit-scrollbar { width: 6px; }
+    .tree-scroll::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 999px; }
+    .fade-in { animation: fadeIn 140ms ease-out; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(2px); } to { opacity: 1; transform: translateY(0); } }
+  </style>
+</head>
+<body class="h-screen overflow-hidden flex flex-col bg-slate-50 text-slate-900">
+
+  <!-- TOP BAR -->
+  <header class="h-14 shrink-0 bg-white border-b border-slate-200 px-3 sm:px-4 flex items-center justify-between gap-2 z-20">
+    <div class="flex items-center gap-2 min-w-0">
+      <button id="btn-mobile-menu" class="lg:hidden p-2 rounded-lg text-slate-600 hover:bg-slate-100" title="Toggle Navigation" aria-label="Toggle Navigation">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
+      </button>
+      <button id="btn-logo-home" class="flex items-center gap-2 shrink-0">
+        <span class="w-8 h-8 rounded-lg bg-blue-700 text-white font-bold text-xs flex items-center justify-center tracking-tight shadow-sm">CF</span>
+        <span class="font-semibold text-sm text-slate-900 hidden sm:inline">ChangeFlow</span>
+      </button>
+      <span class="text-slate-300 hidden sm:inline">/</span>
+      <nav id="breadcrumb-bar" class="flex items-center gap-1 text-xs sm:text-sm text-slate-600 truncate min-w-0" aria-label="Workspace Path"></nav>
+    </div>
+
+    <div class="flex items-center gap-2 shrink-0">
+      <button id="btn-open-task-modal" class="px-2.5 sm:px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs font-medium flex items-center gap-1 shadow-xs transition">
+        <span class="text-blue-700 font-bold">+</span>
+        <span class="hidden md:inline">Assign Task</span>
+        <span class="md:hidden">Task</span>
+      </button>
+      <select id="role-select" aria-label="Active User Role" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-600/20">
+        <option value="CCB Admin">CCB Admin</option>
+        <option value="SQE Quality">SQE Quality</option>
+        <option value="Buyer / Planner">Buyer / Planner</option>
+        <option value="SMT Process">SMT Process</option>
+        <option value="Finance Controller">Finance Controller</option>
+        <option value="Read-Only Auditor">Read-Only Auditor</option>
+      </select>
+      <button id="btn-open-jobs" class="px-2.5 sm:px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium flex items-center gap-1.5 shadow-xs transition">
+        <span>Jobs</span>
+        <span id="jobs-badge" class="hidden px-1.5 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-bold mono">0</span>
+      </button>
+      <button id="btn-open-copilot" class="px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium flex items-center gap-1.5 shadow-xs transition">
+        <span>Ask AI</span>
+        <kbd class="hidden sm:inline px-1.5 py-0.5 text-[10px] rounded bg-slate-800 text-slate-300 mono">⌘K</kbd>
+      </button>
+    </div>
+  </header>
+
+  <!-- BODY SHELL -->
+  <div class="flex-1 flex min-h-0 relative">
+    <div id="mobile-backdrop" class="hidden fixed inset-0 bg-slate-900/30 z-30 lg:hidden"></div>
+
+    <!-- LEFT SIDEBAR (CLEAN, ICON-FREE, ZERO NUMBERED PREFIXES) -->
+    <aside id="folder-sidebar" class="fixed lg:static inset-y-14 left-0 w-72 bg-white border-r border-slate-200 flex flex-col z-40 transform -translate-x-full lg:translate-x-0 transition-transform duration-150">
+      <div class="px-3.5 py-3 border-b border-slate-100 flex items-center justify-between">
+        <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Workspace</span>
+        <span id="sidebar-user-tag" class="text-[11px] text-slate-500 font-medium">CCB Admin</span>
+      </div>
+      <div id="folder-tree" class="flex-1 overflow-y-auto tree-scroll p-2 space-y-0.5 text-sm"></div>
+      <div class="p-3 border-t border-slate-100 bg-slate-50/70 text-[11px] text-slate-500 flex items-center justify-between gap-2">
+        <span class="flex items-center gap-1.5 min-w-0">
+          <span class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
+          <span class="truncate">Append-Only Ledger</span>
+        </span>
+        <span id="sidebar-sync-time" class="mono text-slate-400">Live</span>
+      </div>
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <main id="main-pane" class="flex-1 overflow-y-auto p-4 sm:p-6 min-w-0"></main>
+  </div>
+
+  <!-- LOG UPDATE MODAL -->
+  <div id="reality-modal" class="hidden fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden fade-in">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between shrink-0">
+        <div>
+          <h3 class="text-sm font-semibold text-slate-900">Log Forward Update</h3>
+          <p class="text-xs text-slate-500 mt-0.5">Appends an immutable event to the ledger and ripples forward.</p>
+        </div>
+        <button id="btn-close-reality" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700">✕</button>
+      </div>
+      <div class="p-5 space-y-3.5 text-xs overflow-y-auto">
+        <div>
+          <label for="ru-summary" class="block font-medium text-slate-700 mb-1">What changed? *</label>
+          <textarea id="ru-summary" rows="2" placeholder="Describe the operational update..." class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"></textarea>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="ru-source" class="block font-medium text-slate-700 mb-1">Source / Channel</label>
+            <select id="ru-source" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white">
+              <option value="Email">Email</option>
+              <option value="WhatsApp / Slack">WhatsApp / Slack</option>
+              <option value="Phone / CCB Call">Phone / CCB Call</option>
+              <option value="Supplier Portal">Supplier Portal</option>
+              <option value="Shop Floor / Lab">Shop Floor / Lab</option>
+              <option value="ERP / SAP">ERP / SAP</option>
+            </select>
+          </div>
+          <div>
+            <label for="ru-plant" class="block font-medium text-slate-700 mb-1">Plant Code (optional)</label>
+            <input id="ru-plant" type="text" placeholder="e.g., IN01, DE01" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white mono" />
+          </div>
+        </div>
+        <div>
+          <label for="ru-impact-type" class="block font-medium text-slate-700 mb-1">Event Type / Structured Impact</label>
+          <select id="ru-impact-type" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white">
+            <option value="REALITY_UPDATE">Note / Reality Update</option>
+            <option value="SCHEDULE_SLIP">Schedule Slip (+ weeks)</option>
+            <option value="AMENDMENT">Supplier Amendment</option>
+            <option value="BUDGET_LINE">Budget / Cost Line</option>
+            <option value="EXTERNAL_REJECT">External OEM / Agency Rejection</option>
+            <option value="EXTERNAL_APPROVAL">External OEM / Agency Approval</option>
+          </select>
+        </div>
+        <div id="ru-impact-fields" class="hidden rounded-lg bg-slate-50 border border-slate-200 p-3 space-y-2.5"></div>
+      </div>
+      <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2 shrink-0">
+        <button id="btn-cancel-reality" class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700">Cancel</button>
+        <button id="btn-commit-reality" class="px-4 py-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-medium">Append to Ledger</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- NEW PCN MODAL -->
+  <div id="new-pcn-modal" class="hidden fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden fade-in">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between shrink-0">
+        <div>
+          <h3 class="text-sm font-semibold text-slate-900">Create New PCN</h3>
+          <p class="text-xs text-slate-500 mt-0.5">Paste notice text to auto-parse or enter fields directly. Links matching Plant Data/BOM automatically.</p>
+        </div>
+        <button id="btn-close-new-pcn" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700">✕</button>
+      </div>
+      <form id="new-pcn-form" class="p-5 space-y-3.5 text-xs overflow-y-auto">
+        <div class="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3 space-y-2">
+          <textarea id="np-raw-text" rows="3" placeholder="Paste supplier notice / email text to extract fields..." class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white"></textarea>
+          <div class="flex items-center justify-between">
+            <button type="button" id="btn-np-parse" class="px-2.5 py-1 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-medium">Parse Fields from Text</button>
+            <span id="np-parse-status" class="text-[11px] text-slate-500"></span>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="np-id" class="block font-medium text-slate-700 mb-1">PCN / PDN ID *</label>
+            <input id="np-id" type="text" required class="w-full px-3 py-2 rounded-lg border border-slate-200 mono" />
+          </div>
+          <div>
+            <label for="np-supplier" class="block font-medium text-slate-700 mb-1">Supplier *</label>
+            <input id="np-supplier" type="text" required class="w-full px-3 py-2 rounded-lg border border-slate-200" />
+          </div>
+          <div>
+            <label for="np-mpn" class="block font-medium text-slate-700 mb-1">Affected MPN *</label>
+            <input id="np-mpn" type="text" required class="w-full px-3 py-2 rounded-lg border border-slate-200 mono" />
+          </div>
+          <div>
+            <label for="np-ipn" class="block font-medium text-slate-700 mb-1">IPN (optional, auto-matched)</label>
+            <input id="np-ipn" type="text" class="w-full px-3 py-2 rounded-lg border border-slate-200 mono" />
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="np-route" class="block font-medium text-slate-700 mb-1">Route / Severity</label>
+            <select id="np-route" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white">
+              <option value="Route A — Drop-In / Minor">Route A — Drop-In / Minor</option>
+              <option value="Route B — Qual Required" selected>Route B — Qual Required</option>
+              <option value="Route C — Full Lab + Hold Letter">Route C — Full Lab + Hold Letter</option>
+            </select>
+          </div>
+          <div>
+            <label for="np-plant" class="block font-medium text-slate-700 mb-1">Primary Plant Code</label>
+            <input id="np-plant" type="text" placeholder="e.g., IN01" class="w-full px-3 py-2 rounded-lg border border-slate-200 mono" />
+          </div>
+        </div>
+        <div>
+          <label for="np-title" class="block font-medium text-slate-700 mb-1">Change Summary *</label>
+          <input id="np-title" type="text" required class="w-full px-3 py-2 rounded-lg border border-slate-200" />
+        </div>
+        <div class="grid grid-cols-3 gap-2.5">
+          <div><label for="np-ack" class="block font-medium text-slate-700 mb-1">Ack Deadline</label><input id="np-ack" type="date" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white" /></div>
+          <div><label for="np-ltb" class="block font-medium text-slate-700 mb-1">LTB Cutoff</label><input id="np-ltb" type="date" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white" /></div>
+          <div><label for="np-cutover" class="block font-medium text-slate-700 mb-1">Cutover Date</label><input id="np-cutover" type="date" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white" /></div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div><label for="np-qual" class="block font-medium text-slate-700 mb-1">Estimated Qual (weeks)</label><input id="np-qual" type="number" min="0" value="8" class="w-full px-3 py-1.5 rounded-lg border border-slate-200 mono" /></div>
+          <div><label for="np-oem" class="block font-medium text-slate-700 mb-1">OEM Review (weeks)</label><input id="np-oem" type="number" min="0" value="4" class="w-full px-3 py-1.5 rounded-lg border border-slate-200 mono" /></div>
+        </div>
+        <div class="pt-2 flex items-center justify-end gap-2">
+          <button type="button" id="btn-cancel-new-pcn" class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-medium text-slate-700">Cancel</button>
+          <button type="submit" class="px-4 py-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white font-medium">Create PCN Folder</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- UPLOAD / PASTE PLANT DATA MODAL -->
+  <div id="plant-table-modal" class="hidden fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden fade-in">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between shrink-0">
+        <div>
+          <h3 class="text-sm font-semibold text-slate-900">Upload or Paste Plant Data</h3>
+          <p class="text-xs text-slate-500 mt-0.5">Auto-detects ERP headers, converts REEL/monthly units, deduplicates batches, and quarantines NULL/#REF!.</p>
+        </div>
+        <button id="btn-close-plant-modal" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700">✕</button>
+      </div>
+      <div class="p-5 space-y-3.5 text-xs overflow-y-auto">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="pt-name" class="block font-medium text-slate-700 mb-1">Table Name</label>
+            <input id="pt-name" type="text" placeholder="e.g., sap_mard_stock.csv" class="w-full px-3 py-2 rounded-lg border border-slate-200" />
+          </div>
+          <div class="flex items-end">
+            <label class="w-full px-3 py-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100 text-center font-medium text-slate-700 cursor-pointer">
+              Choose CSV / TSV / JSON File
+              <input id="pt-file" type="file" accept=".csv,.tsv,.json,.txt" class="hidden" />
+            </label>
+          </div>
+        </div>
+        <div>
+          <label for="pt-raw" class="block font-medium text-slate-700 mb-1">Or paste raw ERP/PLM/EMS rows</label>
+          <textarea id="pt-raw" rows="6" class="w-full px-3 py-2 rounded-lg border border-slate-200 mono text-[11px]"></textarea>
+        </div>
+      </div>
+      <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2 shrink-0">
+        <button id="btn-cancel-plant-modal" class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700">Cancel</button>
+        <button id="btn-save-plant-table" class="px-4 py-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-medium">Normalize & Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ASSIGN TASK MODAL -->
+  <div id="task-modal" class="hidden fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-md overflow-hidden fade-in">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <div>
+          <h3 class="text-sm font-semibold text-slate-900">Create & Assign Forward Task</h3>
+          <p class="text-xs text-slate-500 mt-0.5">Appends TASK_ASSIGN to the immutable ledger.</p>
+        </div>
+        <button id="btn-close-task-modal" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700">✕</button>
+      </div>
+      <form id="task-form" class="p-5 space-y-3.5 text-xs">
+        <div><label for="tf-pcn" class="block font-medium text-slate-700 mb-1">PCN Case</label><select id="tf-pcn" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"></select></div>
+        <div><label for="tf-title" class="block font-medium text-slate-700 mb-1">Task Description</label><input id="tf-title" type="text" required class="w-full px-3 py-2 rounded-lg border border-slate-200" /></div>
+        <div class="grid grid-cols-2 gap-3">
+          <div><label for="tf-owner" class="block font-medium text-slate-700 mb-1">Assign To (from Org Directory)</label><select id="tf-owner" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"></select></div>
+          <div><label for="tf-due" class="block font-medium text-slate-700 mb-1">Due Date</label><input id="tf-due" type="date" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white" /></div>
+        </div>
+        <div>
+          <label for="tf-priority" class="block font-medium text-slate-700 mb-1">Priority</label>
+          <select id="tf-priority" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white">
+            <option value="Blocking">Blocking Cutover</option>
+            <option value="Normal">Normal</option>
+          </select>
+        </div>
+        <div class="pt-2 flex items-center justify-end gap-2">
+          <button type="button" id="btn-cancel-task-modal" class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-medium text-slate-700">Cancel</button>
+          <button type="submit" class="px-4 py-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white font-medium">Assign Task</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ASK AI DRAWER -->
+  <div id="copilot-drawer" class="hidden fixed inset-0 z-50 flex justify-end bg-slate-900/25">
+    <div class="w-full max-w-lg bg-white h-full shadow-2xl border-l border-slate-200 flex flex-col fade-in">
+      <div class="px-4 py-3.5 border-b border-slate-200 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span class="w-7 h-7 rounded-lg bg-slate-900 text-blue-300 flex items-center justify-center text-xs font-bold">AI</span>
+          <div>
+            <h3 class="text-sm font-semibold text-slate-900">ChangeFlow Grounded Copilot</h3>
+            <p class="text-[11px] text-slate-500">Cites live EVT-xx ledger IDs & Playbooks; refuses to guess NULLs</p>
+          </div>
+        </div>
+        <button id="btn-close-copilot" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700">✕</button>
+      </div>
+      <div class="px-4 py-2 border-b border-slate-100 bg-slate-50/80 flex items-center justify-between gap-2">
+        <select id="ai-session-select" aria-label="AI Chat History" class="flex-1 min-w-0 px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-medium text-slate-700 truncate"></select>
+        <button type="button" id="btn-ai-new-chat" class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-[11px] font-medium text-slate-700 shrink-0">+ New</button>
+        <button type="button" id="btn-ai-del-chat" title="Delete current session" class="px-2 py-1 rounded-lg bg-white border border-slate-200 hover:border-rose-300 hover:bg-rose-50 text-[11px] text-slate-400 hover:text-rose-700 shrink-0">Del</button>
+      </div>
+      <div class="px-4 py-2 border-b border-slate-100 bg-slate-50 flex flex-wrap gap-1.5">
+        <button type="button" class="ai-chip px-2.5 py-1 rounded-full bg-white border border-slate-200 hover:border-blue-500 text-[11px] font-medium text-slate-700" data-prompt="What needs my attention right now?">What needs attention?</button>
+        <button type="button" class="ai-chip px-2.5 py-1 rounded-full bg-white border border-slate-200 hover:border-blue-500 text-[11px] font-medium text-slate-700" data-prompt="Show quarantined NULLs and anomalies">Quarantined NULLs</button>
+        <button type="button" class="ai-chip px-2.5 py-1 rounded-full bg-white border border-slate-200 hover:border-blue-500 text-[11px] font-medium text-slate-700" data-prompt="Sync plant data">Sync Plant Data</button>
+      </div>
+      <div id="copilot-messages" class="flex-1 overflow-y-auto p-4 space-y-3 text-xs"></div>
+      <form id="copilot-form" class="p-3 border-t border-slate-200 bg-white space-y-2">
+        <textarea id="copilot-input" rows="2" placeholder="Ask anything, give a command, or paste a messy email / WhatsApp chat / CSV..." class="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-blue-600/20"></textarea>
+        <div class="flex items-center justify-between">
+          <label class="px-2.5 py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-medium text-slate-700 cursor-pointer">
+            + Attach File
+            <input id="copilot-file-input" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.csv,.tsv,.json,.txt,.md,.eml" class="hidden" />
+          </label>
+          <button type="submit" class="px-4 py-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-medium">Run / Send</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- BACKGROUND & LONG-RUNNING JOBS DRAWER -->
+  <div id="jobs-drawer" class="hidden fixed inset-0 z-50 flex justify-end bg-slate-900/25">
+    <div class="w-full max-w-lg bg-white h-full shadow-2xl border-l border-slate-200 flex flex-col fade-in">
+      <div class="px-4 py-3.5 border-b border-slate-200 flex items-center justify-between">
+        <div>
+          <h3 class="text-sm font-semibold text-slate-900">Background & Long-Running Tasks</h3>
+          <p class="text-[11px] text-slate-500">Persistent worker queue + automated periodic SLA monitor</p>
+        </div>
+        <button id="btn-close-jobs" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700">✕</button>
+      </div>
+      <div class="px-4 py-2.5 border-b border-slate-100 bg-slate-50 flex flex-wrap gap-1.5">
+        <button type="button" data-launch-job="AI_DEEP_AUDIT" class="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-medium">+ Deep AI Audit</button>
+        <button type="button" data-launch-job="BULK_PLANT_SYNC" class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-[11px] font-medium">+ Bulk Plant Sync</button>
+        <button type="button" data-launch-job="BATCH_INBOX_TRIAGE" class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-[11px] font-medium">+ Batch Inbox Triage</button>
+        <button type="button" data-launch-job="SLA_SWEEP" class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-[11px] font-medium">+ SLA Sweep</button>
+      </div>
+      <div id="jobs-list" class="flex-1 overflow-y-auto p-4 space-y-2.5 text-xs"></div>
+    </div>
+  </div>
+
+  <!-- GLOBAL DROP OVERLAY (ZERO ONBOARDING) -->
+  <div id="global-drop-overlay" class="hidden fixed inset-0 z-50 bg-blue-900/20 backdrop-blur-xs border-4 border-dashed border-blue-600 flex items-center justify-center pointer-events-none">
+    <div class="bg-white rounded-2xl shadow-2xl px-8 py-6 text-center space-y-1.5">
+      <div class="text-sm font-semibold text-slate-900">Drop anywhere to ingest</div>
+      <p class="text-xs text-slate-500">Auto-routes ERP CSV/JSON to Plant Data or notices/chats to Inbox + AI Command Center</p>
+    </div>
+  </div>
+
+  <div id="toast-box" class="fixed bottom-4 right-4 z-50 space-y-2 pointer-events-none"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

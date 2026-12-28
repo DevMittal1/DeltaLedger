@@ -1,0 +1,3 @@
+[00:04:12] Vikram Joshi (Buyer): If Fab 7 samples slip 3 weeks, Pune's 14,200 usable stock only gives 5 weeks cover against 15 weeks qual + 4 weeks OEM review. Even with FlexTech's 3,200 pcs we're short.
+[00:05:08] Neha Verma (Finance): Hold on—our approved PO APR-02 was $92,400 at $4.62 for 20k pcs. If we jump to 28.5k pcs at $4.85 that's $138,225, which breaches my $100k sign-off and needs VP Finance. Also log the $17,556 E&O reserve separately under ASC 330—do NOT bundle it into the PO.
+[00:06:15] Priya Menon (SQE): Also Tata EV rejected our draft PFMEA rev mismatch yesterday. Don't stop Purchasing—just open a remediation task for me to align PFMEA & Control Plan rev 4.2.
