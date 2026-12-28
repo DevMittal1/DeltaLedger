@@ -25,24 +25,37 @@ def temp_db(monkeypatch):
         os.remove(path)
 
 
+def _signup_headers(client: TestClient, email: str, role: str, name: str = "Test User") -> dict[str, str]:
+    r = client.post("/api/auth/signup", json={"email": email, "password": "password123", "name": name, "role": role})
+    assert r.status_code == 200, r.text
+    return {"Authorization": f"Bearer {r.json()['token']}"}
+
+
 def test_mcp_jsonrpc_lifecycle_and_rbac(temp_db):
     client = TestClient(app)
 
+    # Unauthenticated MCP rejected
+    assert client.post("/api/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "initialize"}).status_code == 401
+
+    admin_headers = _signup_headers(client, "mcp-admin@test.io", "CCB Admin", "MCP Admin")
+    auditor_headers = _signup_headers(client, "mcp-auditor@test.io", "Read-Only Auditor", "MCP Auditor")
+
     # 1. Initialize & list tools/resources
-    r_init = client.post("/api/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "initialize"})
+    r_init = client.post("/api/mcp", headers=admin_headers, json={"jsonrpc": "2.0", "id": 1, "method": "initialize"})
     assert r_init.status_code == 200
     assert r_init.json()["result"]["serverInfo"]["name"] == "deltaledger-mcp"
 
-    r_tools = client.post("/api/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+    r_tools = client.post("/api/mcp", headers=admin_headers, json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
     tool_names = {t["name"] for t in r_tools.json()["result"]["tools"]}
     assert {"get_workspace_overview", "ingest_messy_input", "log_forward_event", "create_pcn_from_text"}.issubset(tool_names)
 
-    r_res = client.post("/api/mcp", json={"jsonrpc": "2.0", "id": 3, "method": "resources/read", "params": {"uri": "changeflow://workspace"}})
+    r_res = client.post("/api/mcp", headers=admin_headers, json={"jsonrpc": "2.0", "id": 3, "method": "resources/read", "params": {"uri": "changeflow://workspace"}})
     assert r_res.status_code == 200
 
     # 2. Create PCN via MCP
     r_cp = client.post(
         "/api/mcp",
+        headers=admin_headers,
         json={
             "jsonrpc": "2.0",
             "id": 4,
@@ -71,6 +84,7 @@ def test_mcp_jsonrpc_lifecycle_and_rbac(temp_db):
     # 3. Staged ripple preview (confirm=False) does NOT mutate DB
     r_prev = client.post(
         "/api/mcp",
+        headers=admin_headers,
         json={
             "jsonrpc": "2.0",
             "id": 5,
@@ -94,7 +108,7 @@ def test_mcp_jsonrpc_lifecycle_and_rbac(temp_db):
     # 4. Read-Only Auditor blocked on MCP write tools
     r_ro = client.post(
         "/api/mcp",
-        headers={"X-User-Role": "Read-Only Auditor", "X-Actor-Id": "auditor"},
+        headers=auditor_headers,
         json={
             "jsonrpc": "2.0",
             "id": 6,
@@ -116,6 +130,7 @@ def test_mcp_jsonrpc_lifecycle_and_rbac(temp_db):
     # 5. Commit with confirm=True
     r_commit = client.post(
         "/api/mcp",
+        headers=admin_headers,
         json={
             "jsonrpc": "2.0",
             "id": 7,
@@ -137,10 +152,13 @@ def test_mcp_jsonrpc_lifecycle_and_rbac(temp_db):
 
 def test_ai_command_center_zero_onboarding(temp_db):
     client = TestClient(app)
+    assert client.post("/api/ai/command", json={"message": "Hello"}).status_code == 401
+    admin_headers = _signup_headers(client, "ai-admin@test.io", "CCB Admin", "AI Admin")
 
     # Create case first via MCP
     client.post(
         "/api/mcp",
+        headers=admin_headers,
         json={
             "jsonrpc": "2.0",
             "id": 1,
@@ -163,7 +181,7 @@ def test_ai_command_center_zero_onboarding(temp_db):
         "Pune Line 2: AOI false-call spike at 18.4% (> 0.5% limit) FAIL on Matte Sn.\n"
         "Stuttgart DE01: confirmed weekly burn = 650/wk for IPN-10042.\n"
     )
-    r_wa = client.post("/api/ai/command", json={"message": wa_dump})
+    r_wa = client.post("/api/ai/command", headers=admin_headers, json={"message": wa_dump})
     assert r_wa.status_code == 200
     d_wa = r_wa.json()
     assert d_wa["mutated"] is True
@@ -171,19 +189,19 @@ def test_ai_command_center_zero_onboarding(temp_db):
     assert len(confirm_actions) == 3
 
     # 2. Natural language schedule delay stages ripple preview action card
-    r_delay = client.post("/api/ai/command", json={"message": "Log +3w sample delay on ST-0841"})
+    r_delay = client.post("/api/ai/command", headers=admin_headers, json={"message": "Log +3w sample delay on ST-0841"})
     assert r_delay.status_code == 200
     d_delay = r_delay.json()
     assert d_delay["mutated"] is False
     assert any(a.get("tool") == "log_forward_event" and a["arguments"]["confirm"] is True for a in d_delay["actions"])
 
     # 3. Overview query returns live workspace summary
-    r_ov = client.post("/api/ai/command", json={"message": "What needs my attention right now?"})
+    r_ov = client.post("/api/ai/command", headers=admin_headers, json={"message": "What needs my attention right now?"})
     assert r_ov.status_code == 200
     assert "Active PCN" in r_ov.json()["answer"]
 
     # 4. General grounded query cites live case & ledger
-    r_q = client.post("/api/ai/command", json={"message": "What changed recently in the ledger?"})
+    r_q = client.post("/api/ai/command", headers=admin_headers, json={"message": "What changed recently in the ledger?"})
     assert r_q.status_code == 200
     assert any("EVT-" in c for c in r_q.json()["citations"])
 
@@ -214,32 +232,34 @@ def test_google_adk_agent_hierarchy_and_tools(temp_db):
 def test_ai_chat_history_and_background_jobs(temp_db):
     import time
     client = TestClient(app)
+    admin_headers = _signup_headers(client, "jobs-admin@test.io", "CCB Admin", "Jobs Admin")
+    auditor_headers = _signup_headers(client, "jobs-auditor@test.io", "Read-Only Auditor", "Jobs Auditor")
 
     # 1. AI Chat History persistence
-    r1 = client.post("/api/ai/command", json={"message": "What needs my attention right now?"})
+    r1 = client.post("/api/ai/command", headers=admin_headers, json={"message": "What needs my attention right now?"})
     assert r1.status_code == 200
     sid = r1.json()["session_id"]
     assert sid.startswith("SES-")
 
-    r_ses = client.get("/api/ai/sessions")
+    r_ses = client.get("/api/ai/sessions", headers=admin_headers)
     assert any(s["session_id"] == sid and s["message_count"] == 2 for s in r_ses.json()["sessions"])
 
-    r_hist = client.get(f"/api/ai/sessions/{sid}")
+    r_hist = client.get(f"/api/ai/sessions/{sid}", headers=admin_headers)
     assert r_hist.status_code == 200
     assert len(r_hist.json()["messages"]) == 2
 
     # 2. Background / Long-Running Jobs + RBAC
-    r_ro = client.post("/api/jobs", headers={"X-User-Role": "Read-Only Auditor"}, json={"job_type": "AI_DEEP_AUDIT"})
+    r_ro = client.post("/api/jobs", headers=auditor_headers, json={"job_type": "AI_DEEP_AUDIT"})
     assert r_ro.status_code == 403
 
-    r_job = client.post("/api/jobs", json={"job_type": "AI_DEEP_AUDIT"})
+    r_job = client.post("/api/jobs", headers=admin_headers, json={"job_type": "AI_DEEP_AUDIT"})
     assert r_job.status_code == 202
     jid = r_job.json()["job_id"]
 
     # Wait briefly for ThreadPoolExecutor job completion
     status = None
     for _ in range(20):
-        jr = client.get(f"/api/jobs/{jid}").json()
+        jr = client.get(f"/api/jobs/{jid}", headers=admin_headers).json()
         status = jr["status"]
         if status in ("COMPLETED", "FAILED"):
             break

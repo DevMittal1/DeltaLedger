@@ -22,6 +22,12 @@ load_dotenv(override=False)
 from backend.db import get_conn, init_db
 from backend.mcp_server import handle_jsonrpc
 from backend.services.ai_orchestrator import handle_ai_command
+from backend.services.auth import (
+    VALID_ROLES,
+    decode_access_token,
+    signin_user,
+    signup_user,
+)
 from backend.services.background_jobs import (
     append_ai_message,
     create_ai_session,
@@ -108,17 +114,59 @@ def health_check() -> Dict[str, str]:
 FRONTEND_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "frontend")
 
 
-def get_actor(
-    x_user_role: str = Header(default="CCB Admin"),
-    x_actor_id: str = Header(default="ccb-admin"),
-) -> Dict[str, str]:
-    return {"role": x_user_role, "actor_id": x_actor_id}
+def get_actor(authorization: Optional[str] = Header(default=None)) -> Dict[str, str]:
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail="Authentication required (Bearer token missing)")
+    token = authorization.split(" ", 1)[1].strip()
+    try:
+        claims = decode_access_token(token)
+        return {
+            "role": claims["role"],
+            "actor_id": claims["sub"],
+            "email": claims["email"],
+            "name": claims["name"],
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=401, detail="Invalid or expired session token") from exc
 
 
 def require_writer(actor: Dict[str, str] = Depends(get_actor)) -> Dict[str, str]:
     if actor["role"] == "Read-Only Auditor":
         raise HTTPException(status_code=403, detail="Read-Only Auditor cannot perform mutations.")
     return actor
+
+
+class SignupReq(BaseModel):
+    email: str
+    password: str
+    name: str
+    role: str = "SQE Quality"
+
+
+class SigninReq(BaseModel):
+    email: str
+    password: str
+
+
+@app.post("/api/auth/signup")
+def auth_signup(req: SignupReq) -> Dict[str, Any]:
+    try:
+        return signup_user(req.email, req.password, req.name, req.role)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/auth/signin")
+def auth_signin(req: SigninReq) -> Dict[str, Any]:
+    try:
+        return signin_user(req.email, req.password)
+    except PermissionError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+
+@app.get("/api/auth/me")
+def auth_me(actor: Dict[str, str] = Depends(get_actor)) -> Dict[str, Any]:
+    return {"user": {"user_id": actor["actor_id"], "email": actor["email"], "name": actor["name"], "role": actor["role"]}, "valid_roles": VALID_ROLES}
 
 
 # ---------- REQUEST MODELS ----------
@@ -246,7 +294,7 @@ class CopilotAskReq(BaseModel):
 
 # ---------- WORKSPACE ----------
 @app.get("/api/workspace")
-def get_workspace() -> Dict[str, Any]:
+def get_workspace(actor: Dict[str, str] = Depends(get_actor)) -> Dict[str, Any]:
     with get_conn() as conn:
         case_rows = conn.execute("SELECT case_id FROM pcn_cases ORDER BY created_at DESC").fetchall()
         cases = [project_case(conn, r["case_id"]) for r in case_rows]
@@ -402,7 +450,7 @@ def discard_inbox_item(
 
 # ---------- PCN CASES ----------
 @app.post("/api/cases/parse-text")
-def parse_notice_text(req: ParseNoticeReq) -> Dict[str, Any]:
+def parse_notice_text(req: ParseNoticeReq, actor: Dict[str, str] = Depends(get_actor)) -> Dict[str, Any]:
     fields = extract_structured_fields(req.text, req.filename)
     return {"extracted_fields": fields}
 
@@ -517,7 +565,7 @@ def create_pcn_case(
 
 
 @app.get("/api/cases/{case_id}")
-def get_case_detail(case_id: str) -> Dict[str, Any]:
+def get_case_detail(case_id: str, actor: Dict[str, str] = Depends(get_actor)) -> Dict[str, Any]:
     with get_conn() as conn:
         proj = project_case(conn, case_id)
         if not proj:
@@ -908,7 +956,7 @@ def trigger_sla_sweep(actor: Dict[str, str] = Depends(require_writer)) -> Dict[s
 
 # ---------- COPILOT, AI COMMAND CENTER & MCP ----------
 @app.post("/api/copilot/ask")
-def copilot_ask(req: CopilotAskReq) -> Dict[str, Any]:
+def copilot_ask(req: CopilotAskReq, actor: Dict[str, str] = Depends(get_actor)) -> Dict[str, Any]:
     with get_conn() as conn:
         return answer_grounded_question(conn, req.question, req.case_id)
 
@@ -960,7 +1008,7 @@ def ai_command(
 
 
 @app.get("/api/ai/sessions")
-def api_list_ai_sessions() -> Dict[str, Any]:
+def api_list_ai_sessions(actor: Dict[str, str] = Depends(get_actor)) -> Dict[str, Any]:
     return {"sessions": list_ai_sessions()}
 
 
@@ -973,7 +1021,7 @@ def api_create_ai_session(
 
 
 @app.get("/api/ai/sessions/{session_id}")
-def api_get_ai_session(session_id: str) -> Dict[str, Any]:
+def api_get_ai_session(session_id: str, actor: Dict[str, str] = Depends(get_actor)) -> Dict[str, Any]:
     data = get_ai_session_messages(session_id)
     if not data:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -981,13 +1029,13 @@ def api_get_ai_session(session_id: str) -> Dict[str, Any]:
 
 
 @app.delete("/api/ai/sessions/{session_id}")
-def api_delete_ai_session(session_id: str) -> Dict[str, Any]:
+def api_delete_ai_session(session_id: str, actor: Dict[str, str] = Depends(require_writer)) -> Dict[str, Any]:
     delete_ai_session(session_id)
     return {"deleted": True}
 
 
 @app.get("/api/jobs")
-def api_list_jobs() -> Dict[str, Any]:
+def api_list_jobs(actor: Dict[str, str] = Depends(get_actor)) -> Dict[str, Any]:
     return {"jobs": list_background_jobs()}
 
 
@@ -1006,7 +1054,7 @@ def api_enqueue_job(
 
 
 @app.get("/api/jobs/{job_id}")
-def api_get_job(job_id: str) -> Dict[str, Any]:
+def api_get_job(job_id: str, actor: Dict[str, str] = Depends(get_actor)) -> Dict[str, Any]:
     job = get_background_job(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")

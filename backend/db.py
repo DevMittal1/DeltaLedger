@@ -350,6 +350,15 @@ CREATE TABLE IF NOT EXISTS background_jobs (
     started_at           TEXT,
     finished_at          TEXT
 );
+
+CREATE TABLE IF NOT EXISTS users (
+    user_id              TEXT PRIMARY KEY,
+    email                TEXT UNIQUE NOT NULL,
+    name                 TEXT NOT NULL,
+    password_hash        TEXT NOT NULL,
+    role                 TEXT NOT NULL DEFAULT 'SQE Quality',
+    created_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
 """
 
 

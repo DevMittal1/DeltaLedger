@@ -41,14 +41,12 @@
         <span class="hidden md:inline">Assign Task</span>
         <span class="md:hidden">Task</span>
       </button>
-      <select id="role-select" aria-label="Active User Role" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-600/20">
-        <option value="CCB Admin">CCB Admin</option>
-        <option value="SQE Quality">SQE Quality</option>
-        <option value="Buyer / Planner">Buyer / Planner</option>
-        <option value="SMT Process">SMT Process</option>
-        <option value="Finance Controller">Finance Controller</option>
-        <option value="Read-Only Auditor">Read-Only Auditor</option>
-      </select>
+      <div id="auth-user-pill" class="hidden items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 text-xs">
+        <span id="auth-user-name" class="font-semibold text-slate-800 max-w-[100px] truncate"></span>
+        <span id="auth-user-role" class="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 font-medium text-[11px] border border-blue-200"></span>
+        <button id="btn-signout" type="button" class="ml-1 text-slate-400 hover:text-slate-700 font-medium" title="Sign Out">Sign out</button>
+      </div>
+      <button id="btn-signin-open" type="button" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700">Sign In</button>
       <button id="btn-open-jobs" class="px-2.5 sm:px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium flex items-center gap-1.5 shadow-xs transition">
         <span>Jobs</span>
         <span id="jobs-badge" class="hidden px-1.5 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-bold mono">0</span>
@@ -339,6 +337,52 @@
     </div>
   </div>
 
+  <div id="auth-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <div class="flex items-center gap-2.5">
+          <div class="w-7 h-7 rounded-lg bg-blue-600 flex items-center justify-center text-white font-bold text-xs">DL</div>
+          <div>
+            <h3 class="text-sm font-semibold text-slate-900">DeltaLedger Workspace</h3>
+            <p class="text-[11px] text-slate-500">Authenticated access required for ledger &amp; AI</p>
+          </div>
+        </div>
+      </div>
+      <div class="px-5 pt-4">
+        <div class="grid grid-cols-2 gap-1 p-1 rounded-lg bg-slate-100 text-xs font-medium">
+          <button id="btn-auth-tab-signin" type="button" class="py-1.5 rounded-md bg-white text-slate-900 shadow-xs">Sign In</button>
+          <button id="btn-auth-tab-signup" type="button" class="py-1.5 rounded-md text-slate-600 hover:text-slate-900">Create Account</button>
+        </div>
+      </div>
+      <form id="auth-form" class="p-5 space-y-3">
+        <div id="auth-name-wrap" class="hidden">
+          <label for="auth-name" class="block text-xs font-medium text-slate-700 mb-1">Full Name</label>
+          <input id="auth-name" type="text" placeholder="e.g. Elena Vance" class="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-blue-600/20">
+        </div>
+        <div>
+          <label for="auth-email" class="block text-xs font-medium text-slate-700 mb-1">Work Email</label>
+          <input id="auth-email" type="email" required placeholder="you@company.com" class="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-blue-600/20">
+        </div>
+        <div>
+          <label for="auth-password" class="block text-xs font-medium text-slate-700 mb-1">Password</label>
+          <input id="auth-password" type="password" required minlength="6" placeholder="Minimum 6 characters" class="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-blue-600/20">
+        </div>
+        <div id="auth-role-wrap" class="hidden">
+          <label for="auth-role" class="block text-xs font-medium text-slate-700 mb-1">Workspace Role</label>
+          <select id="auth-role" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-blue-600/20">
+            <option value="CCB Admin">CCB Admin</option>
+            <option value="SQE Quality">SQE Quality</option>
+            <option value="Buyer / Planner">Buyer / Planner</option>
+            <option value="SMT Process">SMT Process</option>
+            <option value="Finance Controller">Finance Controller</option>
+            <option value="Read-Only Auditor">Read-Only Auditor</option>
+          </select>
+        </div>
+        <div id="auth-error" class="hidden px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs"></div>
+        <button id="auth-submit-btn" type="submit" class="w-full py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition">Sign In</button>
+      </form>
+    </div>
+  </div>
   <div id="toast-box" class="fixed bottom-4 right-4 z-50 space-y-2 pointer-events-none"></div>
   <script src="/static/app.js"></script>
 </body>

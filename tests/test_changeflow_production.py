@@ -218,6 +218,12 @@ def test_multimodal_split_ooo_delegation_and_rules(temp_db):
         assert apr_map["APR-WH"]["status"] == "APPROVED"  # Isolated!
 
 
+def _signup_headers(client: TestClient, email: str, role: str, name: str = "Test User") -> dict[str, str]:
+    r = client.post("/api/auth/signup", json={"email": email, "password": "password123", "name": name, "role": role})
+    assert r.status_code == 200, r.text
+    return {"Authorization": f"Bearer {r.json()['token']}"}
+
+
 def test_api_rbac_and_grounded_copilot(temp_db):
     client = TestClient(app)
 
@@ -225,10 +231,17 @@ def test_api_rbac_and_grounded_copilot(temp_db):
     assert client.get("/").status_code == 200
     assert client.get("/app").status_code == 200
 
+    # Protected API routes reject unauthenticated requests
+    assert client.get("/api/workspace").status_code == 401
+    assert client.post("/api/copilot/ask", json={"question": "Hello"}).status_code == 401
+
+    admin_headers = _signup_headers(client, "admin@test.io", "CCB Admin", "CCB Admin")
+    auditor_headers = _signup_headers(client, "auditor@test.io", "Read-Only Auditor", "Auditor")
+
     # Create case as CCB Admin
     r_create = client.post(
         "/api/cases",
-        headers={"X-User-Role": "CCB Admin", "X-Actor-Id": "ccb-admin"},
+        headers=admin_headers,
         json={
             "case_id": "PCN-2026-API-01",
             "supplier": "ApexSemi",
@@ -242,13 +255,17 @@ def test_api_rbac_and_grounded_copilot(temp_db):
     # Read-Only Auditor blocked from all mutations
     r_ro = client.post(
         "/api/cases/PCN-2026-API-01/events",
-        headers={"X-User-Role": "Read-Only Auditor", "X-Actor-Id": "auditor"},
+        headers=auditor_headers,
         json={"event_type": "REALITY_UPDATE", "summary": "Should fail"},
     )
     assert r_ro.status_code == 403
 
     # Grounded Copilot cites EVT-xx
-    r_ai = client.post("/api/copilot/ask", json={"question": "What changed recently in the ledger?", "case_id": "PCN-2026-API-01"})
+    r_ai = client.post(
+        "/api/copilot/ask",
+        headers=admin_headers,
+        json={"question": "What changed recently in the ledger?", "case_id": "PCN-2026-API-01"},
+    )
     assert r_ai.status_code == 200
     body = r_ai.json()
     assert any("EVT-" in c for c in body["citations"])

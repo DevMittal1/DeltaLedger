@@ -11,9 +11,13 @@ const SUB_VIEWS = [
   "Cutover & Audit",
 ];
 
+const AUTH_TOKEN_KEY = "deltaledger_jwt";
+
 const state = {
-  role: "CCB Admin",
-  actorId: "ccb-admin",
+  user: null,
+  token: localStorage.getItem(AUTH_TOKEN_KEY) || "",
+  role: "Read-Only Auditor",
+  actorId: "anonymous",
   route: { type: "inbox", caseId: null, sub: "Overview & Live Ledger", memberId: "Unassigned", dataFile: null },
   expanded: { teamRoot: false, activeRoot: true, dataRoot: true, archiveRoot: false, cases: {} },
   inbox: [],
@@ -62,8 +66,9 @@ function showToast(msg, tone = "info") {
 
 async function api(path, opts = {}) {
   const headers = new Headers(opts.headers || {});
-  headers.set("X-User-Role", state.role);
-  headers.set("X-Actor-Id", state.actorId);
+  if (state.token) {
+    headers.set("Authorization", `Bearer ${state.token}`);
+  }
   if (opts.body && !(opts.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
@@ -74,7 +79,15 @@ async function api(path, opts = {}) {
       const err = await res.json();
       msg = err.detail || msg;
     } catch (_) {}
-    showToast(msg, "warn");
+    if (res.status === 401 && !path.startsWith("/api/auth/")) {
+      state.token = "";
+      state.user = null;
+      localStorage.removeItem(AUTH_TOKEN_KEY);
+      renderAuthUI();
+      openAuthModal("signin");
+    } else {
+      showToast(msg, "warn");
+    }
     throw new Error(msg);
   }
   return res.json();
@@ -1434,7 +1447,100 @@ function openTaskModal(caseId = null) {
 }
 
 // ---------- GLOBAL WIRING ----------
-document.getElementById("btn-logo-home").addEventListener("click", () => navigate({ type: "inbox" }));
+let authMode = "signin";
+
+function renderAuthUI() {
+  const pill = document.getElementById("auth-user-pill");
+  const openBtn = document.getElementById("btn-signin-open");
+  if (state.user) {
+    document.getElementById("auth-user-name").textContent = state.user.name || state.user.email;
+    document.getElementById("auth-user-role").textContent = state.user.role;
+    pill.classList.remove("hidden");
+    pill.classList.add("flex");
+    openBtn.classList.add("hidden");
+    state.role = state.user.role;
+    state.actorId = state.user.user_id || state.user.email;
+  } else {
+    pill.classList.add("hidden");
+    pill.classList.remove("flex");
+    openBtn.classList.remove("hidden");
+    state.role = "Read-Only Auditor";
+    state.actorId = "anonymous";
+  }
+}
+
+function setAuthMode(mode) {
+  authMode = mode;
+  const isSignup = mode === "signup";
+  const tabSignin = document.getElementById("btn-auth-tab-signin");
+  const tabSignup = document.getElementById("btn-auth-tab-signup");
+  tabSignin.className = isSignup
+    ? "py-1.5 rounded-md text-slate-600 hover:text-slate-900"
+    : "py-1.5 rounded-md bg-white text-slate-900 shadow-xs";
+  tabSignup.className = isSignup
+    ? "py-1.5 rounded-md bg-white text-slate-900 shadow-xs"
+    : "py-1.5 rounded-md text-slate-600 hover:text-slate-900";
+  document.getElementById("auth-name-wrap").classList.toggle("hidden", !isSignup);
+  document.getElementById("auth-role-wrap").classList.toggle("hidden", !isSignup);
+  document.getElementById("auth-name").required = isSignup;
+  document.getElementById("auth-submit-btn").textContent = isSignup ? "Create Account" : "Sign In";
+  document.getElementById("auth-error").classList.add("hidden");
+}
+
+function openAuthModal(mode = "signin") {
+  setAuthMode(mode);
+  const modal = document.getElementById("auth-modal");
+  modal.classList.remove("hidden");
+  modal.classList.add("flex");
+}
+
+function closeAuthModal() {
+  const modal = document.getElementById("auth-modal");
+  modal.classList.add("hidden");
+  modal.classList.remove("flex");
+}
+
+document.getElementById("btn-signin-open").addEventListener("click", () => openAuthModal("signin"));
+document.getElementById("btn-auth-tab-signin").addEventListener("click", () => setAuthMode("signin"));
+document.getElementById("btn-auth-tab-signup").addEventListener("click", () => setAuthMode("signup"));
+document.getElementById("btn-signout").addEventListener("click", () => {
+  state.token = "";
+  state.user = null;
+  localStorage.removeItem(AUTH_TOKEN_KEY);
+  renderAuthUI();
+  openAuthModal("signin");
+  showToast("Signed out.", "info");
+});
+document.getElementById("auth-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const errBox = document.getElementById("auth-error");
+  errBox.classList.add("hidden");
+  const email = document.getElementById("auth-email").value.trim();
+  const password = document.getElementById("auth-password").value;
+  const payload = authMode === "signup"
+    ? {
+        name: document.getElementById("auth-name").value.trim(),
+        email,
+        password,
+        role: document.getElementById("auth-role").value,
+      }
+    : { email, password };
+  try {
+    const endpoint = authMode === "signup" ? "/api/auth/signup" : "/api/auth/signin";
+    const data = await api(endpoint, { method: "POST", body: JSON.stringify(payload) });
+    state.token = data.token;
+    state.user = data.user;
+    localStorage.setItem(AUTH_TOKEN_KEY, data.token);
+    renderAuthUI();
+    closeAuthModal();
+    showToast(`Signed in as ${data.user.name} (${data.user.role}).`, "info");
+    await refreshWorkspace();
+  } catch (err) {
+    errBox.textContent = err.message || "Authentication failed";
+    errBox.classList.remove("hidden");
+  }
+});
+
 document.getElementById("btn-mobile-menu").addEventListener("click", () => {
   document.getElementById("folder-sidebar").classList.toggle("-translate-x-full");
   document.getElementById("mobile-backdrop").classList.toggle("hidden");
@@ -1442,11 +1548,6 @@ document.getElementById("btn-mobile-menu").addEventListener("click", () => {
 document.getElementById("mobile-backdrop").addEventListener("click", () => {
   document.getElementById("folder-sidebar").classList.add("-translate-x-full");
   document.getElementById("mobile-backdrop").classList.add("hidden");
-});
-document.getElementById("role-select").addEventListener("change", (e) => {
-  state.role = e.target.value;
-  showToast(`Switched active role to ${state.role}.`, "info");
-  renderAll();
 });
 
 document.getElementById("btn-close-reality").addEventListener("click", () => document.getElementById("reality-modal").classList.add("hidden"));
@@ -1899,4 +2000,21 @@ window.addEventListener("keydown", (e) => {
   }
 });
 
-refreshWorkspace();
+async function initAuthAndWorkspace() {
+  renderAuthUI();
+  if (!state.token) {
+    openAuthModal("signin");
+    return;
+  }
+  try {
+    const me = await api("/api/auth/me");
+    state.user = me.user;
+    renderAuthUI();
+    closeAuthModal();
+    await refreshWorkspace();
+  } catch (_) {
+    openAuthModal("signin");
+  }
+}
+
+initAuthAndWorkspace();
