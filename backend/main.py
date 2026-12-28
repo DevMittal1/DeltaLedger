@@ -24,9 +24,15 @@ from backend.mcp_server import handle_jsonrpc
 from backend.services.ai_orchestrator import handle_ai_command
 from backend.services.auth import (
     VALID_ROLES,
+    approve_access_request,
+    create_invite,
     decode_access_token,
+    get_auth_status,
+    list_access_requests,
+    list_invites,
     signin_user,
     signup_user,
+    submit_access_request,
 )
 from backend.services.background_jobs import (
     append_ai_message,
@@ -136,11 +142,18 @@ def require_writer(actor: Dict[str, str] = Depends(get_actor)) -> Dict[str, str]
     return actor
 
 
+def require_admin(actor: Dict[str, str] = Depends(get_actor)) -> Dict[str, str]:
+    if actor["role"] != "CCB Admin":
+        raise HTTPException(status_code=403, detail="CCB Admin role required.")
+    return actor
+
+
 class SignupReq(BaseModel):
     email: str
     password: str
     name: str
-    role: str = "SQE Quality"
+    role: str = "CCB Admin"
+    invite_code: Optional[str] = None
 
 
 class SigninReq(BaseModel):
@@ -148,10 +161,28 @@ class SigninReq(BaseModel):
     password: str
 
 
+class CreateInviteReq(BaseModel):
+    role: str = "SQE Quality"
+
+
+class AccessRequestReq(BaseModel):
+    name: str
+    email: str
+    company: str
+    notes: str = ""
+
+
+@app.get("/api/auth/status")
+def auth_status() -> Dict[str, Any]:
+    return get_auth_status()
+
+
 @app.post("/api/auth/signup")
 def auth_signup(req: SignupReq) -> Dict[str, Any]:
     try:
-        return signup_user(req.email, req.password, req.name, req.role)
+        return signup_user(req.email, req.password, req.name, req.role, req.invite_code)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -167,6 +198,40 @@ def auth_signin(req: SigninReq) -> Dict[str, Any]:
 @app.get("/api/auth/me")
 def auth_me(actor: Dict[str, str] = Depends(get_actor)) -> Dict[str, Any]:
     return {"user": {"user_id": actor["actor_id"], "email": actor["email"], "name": actor["name"], "role": actor["role"]}, "valid_roles": VALID_ROLES}
+
+
+@app.post("/api/auth/invites")
+def auth_create_invite(req: CreateInviteReq, actor: Dict[str, str] = Depends(require_admin)) -> Dict[str, Any]:
+    try:
+        return create_invite(req.role, actor["email"])
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/auth/invites")
+def auth_list_invites(actor: Dict[str, str] = Depends(require_admin)) -> Dict[str, Any]:
+    return {"invites": list_invites()}
+
+
+@app.post("/api/access-requests")
+def public_submit_access_request(req: AccessRequestReq) -> Dict[str, Any]:
+    try:
+        return submit_access_request(req.name, req.email, req.company, req.notes)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/access-requests")
+def admin_list_access_requests(actor: Dict[str, str] = Depends(require_admin)) -> Dict[str, Any]:
+    return {"requests": list_access_requests()}
+
+
+@app.post("/api/access-requests/{request_id}/approve")
+def admin_approve_access_request(request_id: str, req: CreateInviteReq, actor: Dict[str, str] = Depends(require_admin)) -> Dict[str, Any]:
+    try:
+        return approve_access_request(request_id, actor["email"], req.role)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 # ---------- REQUEST MODELS ----------

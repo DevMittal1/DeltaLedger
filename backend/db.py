@@ -359,6 +359,26 @@ CREATE TABLE IF NOT EXISTS users (
     role                 TEXT NOT NULL DEFAULT 'SQE Quality',
     created_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
+
+CREATE TABLE IF NOT EXISTS invites (
+    invite_code          TEXT PRIMARY KEY,
+    role                 TEXT NOT NULL,
+    created_by           TEXT NOT NULL,
+    used_by              TEXT,
+    used_at              TEXT,
+    created_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+
+CREATE TABLE IF NOT EXISTS access_requests (
+    request_id           TEXT PRIMARY KEY,
+    name                 TEXT NOT NULL,
+    email                TEXT NOT NULL,
+    company              TEXT NOT NULL,
+    notes                TEXT NOT NULL DEFAULT '',
+    status               TEXT NOT NULL DEFAULT 'pending',
+    invite_code          TEXT,
+    created_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
 """
 
 

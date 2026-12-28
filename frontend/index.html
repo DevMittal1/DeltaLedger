@@ -44,6 +44,7 @@
       <div id="auth-user-pill" class="hidden items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 text-xs">
         <span id="auth-user-name" class="font-semibold text-slate-800 max-w-[100px] truncate"></span>
         <span id="auth-user-role" class="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 font-medium text-[11px] border border-blue-200"></span>
+        <button id="btn-open-invite" type="button" class="hidden px-1.5 py-0.5 rounded bg-slate-200/70 hover:bg-slate-200 text-slate-700 font-medium text-[11px]" title="Generate Invite Code">+ Invite</button>
         <button id="btn-signout" type="button" class="ml-1 text-slate-400 hover:text-slate-700 font-medium" title="Sign Out">Sign out</button>
       </div>
       <button id="btn-signin-open" type="button" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700">Sign In</button>
@@ -367,20 +368,59 @@
           <label for="auth-password" class="block text-xs font-medium text-slate-700 mb-1">Password</label>
           <input id="auth-password" type="password" required minlength="6" placeholder="Minimum 6 characters" class="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-blue-600/20">
         </div>
+        <div id="auth-signup-hint" class="hidden px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-600"></div>
+        <div id="auth-invite-wrap" class="hidden">
+          <label for="auth-invite-code" class="block text-xs font-medium text-slate-700 mb-1">Admin Invite Code</label>
+          <input id="auth-invite-code" type="text" placeholder="e.g. DL-A1B2-C3D4" class="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs mono uppercase focus:outline-none focus:ring-2 focus:ring-blue-600/20">
+        </div>
         <div id="auth-role-wrap" class="hidden">
           <label for="auth-role" class="block text-xs font-medium text-slate-700 mb-1">Workspace Role</label>
           <select id="auth-role" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-blue-600/20">
             <option value="CCB Admin">CCB Admin</option>
-            <option value="SQE Quality">SQE Quality</option>
-            <option value="Buyer / Planner">Buyer / Planner</option>
-            <option value="SMT Process">SMT Process</option>
-            <option value="Finance Controller">Finance Controller</option>
-            <option value="Read-Only Auditor">Read-Only Auditor</option>
           </select>
         </div>
         <div id="auth-error" class="hidden px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs"></div>
         <button id="auth-submit-btn" type="submit" class="w-full py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition">Sign In</button>
       </form>
+    </div>
+  </div>
+  <div id="invite-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <div>
+          <h3 class="text-sm font-semibold text-slate-900">Invite Workspace Member</h3>
+          <p class="text-[11px] text-slate-500">Single-use code bound to a specific RBAC role</p>
+        </div>
+        <button id="btn-close-invite" type="button" class="text-slate-400 hover:text-slate-700 text-sm font-bold px-2">&times;</button>
+      </div>
+      <div class="p-5 space-y-3">
+        <div class="flex gap-2">
+          <select id="invite-role-select" class="flex-1 px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-blue-600/20">
+            <option value="SQE Quality">SQE Quality</option>
+            <option value="Buyer / Planner">Buyer / Planner</option>
+            <option value="SMT Process">SMT Process</option>
+            <option value="Finance Controller">Finance Controller</option>
+            <option value="Read-Only Auditor">Read-Only Auditor</option>
+            <option value="CCB Admin">CCB Admin</option>
+          </select>
+          <button id="btn-generate-invite" type="button" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">Generate</button>
+        </div>
+        <div id="invite-generated-box" class="hidden p-3 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-between">
+          <div>
+            <div class="text-[11px] text-emerald-700 font-medium">Share this single-use invite code:</div>
+            <div id="invite-generated-code" class="text-sm font-bold mono text-emerald-950 mt-0.5"></div>
+          </div>
+          <button id="btn-copy-invite" type="button" class="px-2.5 py-1 rounded bg-white border border-emerald-300 text-emerald-800 text-xs font-medium hover:bg-emerald-100">Copy</button>
+        </div>
+        <div id="access-requests-section" class="border-t border-slate-200 pt-3 space-y-2">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Landing Page Access Requests</div>
+          <div id="access-requests-list" class="max-h-40 overflow-y-auto space-y-1.5 text-xs"></div>
+        </div>
+        <div class="border-t border-slate-200 pt-3 space-y-1.5">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Issued Invite Codes</div>
+          <div id="invite-list" class="max-h-36 overflow-y-auto space-y-1.5 text-xs"></div>
+        </div>
+      </div>
     </div>
   </div>
   <div id="toast-box" class="fixed bottom-4 right-4 z-50 space-y-2 pointer-events-none"></div>

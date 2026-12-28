@@ -218,8 +218,22 @@ def test_multimodal_split_ooo_delegation_and_rules(temp_db):
         assert apr_map["APR-WH"]["status"] == "APPROVED"  # Isolated!
 
 
-def _signup_headers(client: TestClient, email: str, role: str, name: str = "Test User") -> dict[str, str]:
-    r = client.post("/api/auth/signup", json={"email": email, "password": "password123", "name": name, "role": role})
+def _signup_headers(
+    client: TestClient,
+    email: str,
+    role: str,
+    name: str = "Test User",
+    admin_headers: dict[str, str] | None = None,
+) -> dict[str, str]:
+    invite_code = None
+    if admin_headers:
+        inv = client.post("/api/auth/invites", headers=admin_headers, json={"role": role})
+        assert inv.status_code == 200, inv.text
+        invite_code = inv.json()["invite_code"]
+    r = client.post(
+        "/api/auth/signup",
+        json={"email": email, "password": "password123", "name": name, "role": role, "invite_code": invite_code},
+    )
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['token']}"}
 
@@ -235,8 +249,31 @@ def test_api_rbac_and_grounded_copilot(temp_db):
     assert client.get("/api/workspace").status_code == 401
     assert client.post("/api/copilot/ask", json={"question": "Hello"}).status_code == 401
 
+    # First user bootstraps as CCB Admin
     admin_headers = _signup_headers(client, "admin@test.io", "CCB Admin", "CCB Admin")
-    auditor_headers = _signup_headers(client, "auditor@test.io", "Read-Only Auditor", "Auditor")
+
+    # Public uninvited signup is blocked once an admin exists
+    r_uninvited = client.post(
+        "/api/auth/signup",
+        json={"email": "stranger@evil.io", "password": "password123", "name": "Stranger", "role": "CCB Admin"},
+    )
+    assert r_uninvited.status_code == 403
+
+    # Additional users require an admin-issued invite code
+    auditor_headers = _signup_headers(client, "auditor@test.io", "Read-Only Auditor", "Auditor", admin_headers=admin_headers)
+
+    # Landing page access request -> admin approval -> workspace admin signup
+    r_req = client.post(
+        "/api/access-requests",
+        json={"name": "New Plant Admin", "email": "plant@oem.com", "company": "OEM Plant 2", "notes": "50 PCNs/qtr"},
+    )
+    assert r_req.status_code == 200
+    req_id = r_req.json()["request_id"]
+    assert client.get("/api/access-requests").status_code == 401
+    assert client.get("/api/access-requests", headers=auditor_headers).status_code == 403
+    r_app = client.post(f"/api/access-requests/{req_id}/approve", headers=admin_headers, json={"role": "CCB Admin"})
+    assert r_app.status_code == 200
+    assert r_app.json()["invite_code"].startswith("DL-")
 
     # Create case as CCB Admin
     r_create = client.post(

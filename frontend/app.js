@@ -1448,30 +1448,45 @@ function openTaskModal(caseId = null) {
 
 // ---------- GLOBAL WIRING ----------
 let authMode = "signin";
+let signupMode = "invite_only";
 
 function renderAuthUI() {
   const pill = document.getElementById("auth-user-pill");
   const openBtn = document.getElementById("btn-signin-open");
+  const inviteBtn = document.getElementById("btn-open-invite");
   if (state.user) {
     document.getElementById("auth-user-name").textContent = state.user.name || state.user.email;
     document.getElementById("auth-user-role").textContent = state.user.role;
     pill.classList.remove("hidden");
     pill.classList.add("flex");
     openBtn.classList.add("hidden");
+    inviteBtn.classList.toggle("hidden", state.user.role !== "CCB Admin");
     state.role = state.user.role;
     state.actorId = state.user.user_id || state.user.email;
   } else {
     pill.classList.add("hidden");
     pill.classList.remove("flex");
     openBtn.classList.remove("hidden");
+    inviteBtn.classList.add("hidden");
     state.role = "Read-Only Auditor";
     state.actorId = "anonymous";
   }
 }
 
+async function refreshAuthStatus() {
+  try {
+    const st = await api("/api/auth/status");
+    signupMode = st.signup_mode || "invite_only";
+  } catch (_) {
+    signupMode = "invite_only";
+  }
+  if (authMode === "signup") setAuthMode("signup");
+}
+
 function setAuthMode(mode) {
   authMode = mode;
   const isSignup = mode === "signup";
+  const isBootstrap = signupMode === "bootstrap";
   const tabSignin = document.getElementById("btn-auth-tab-signin");
   const tabSignup = document.getElementById("btn-auth-tab-signup");
   tabSignin.className = isSignup
@@ -1481,8 +1496,17 @@ function setAuthMode(mode) {
     ? "py-1.5 rounded-md bg-white text-slate-900 shadow-xs"
     : "py-1.5 rounded-md text-slate-600 hover:text-slate-900";
   document.getElementById("auth-name-wrap").classList.toggle("hidden", !isSignup);
-  document.getElementById("auth-role-wrap").classList.toggle("hidden", !isSignup);
+  document.getElementById("auth-role-wrap").classList.toggle("hidden", !(isSignup && isBootstrap));
+  document.getElementById("auth-invite-wrap").classList.toggle("hidden", !(isSignup && !isBootstrap));
+  const hint = document.getElementById("auth-signup-hint");
+  hint.classList.toggle("hidden", !isSignup);
+  if (isSignup) {
+    hint.textContent = isBootstrap
+      ? "Initial workspace setup: the first account becomes CCB Admin."
+      : "Invite-only workspace: enter a single-use invite code from your CCB Admin.";
+  }
   document.getElementById("auth-name").required = isSignup;
+  document.getElementById("auth-invite-code").required = isSignup && !isBootstrap;
   document.getElementById("auth-submit-btn").textContent = isSignup ? "Create Account" : "Sign In";
   document.getElementById("auth-error").classList.add("hidden");
 }
@@ -1492,6 +1516,7 @@ function openAuthModal(mode = "signin") {
   const modal = document.getElementById("auth-modal");
   modal.classList.remove("hidden");
   modal.classList.add("flex");
+  refreshAuthStatus();
 }
 
 function closeAuthModal() {
@@ -1500,9 +1525,84 @@ function closeAuthModal() {
   modal.classList.remove("flex");
 }
 
+async function loadInvites() {
+  const listEl = document.getElementById("invite-list");
+  const reqEl = document.getElementById("access-requests-list");
+  try {
+    const [invData, reqData] = await Promise.all([api("/api/auth/invites"), api("/api/access-requests")]);
+    const requests = reqData.requests || [];
+    reqEl.innerHTML = requests.length
+      ? requests.map((r) => `
+          <div class="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border border-slate-200 bg-white">
+            <div class="min-w-0">
+              <div class="font-medium text-slate-800 truncate">${esc(r.name)} · <span class="text-slate-500">${esc(r.company)}</span></div>
+              <div class="text-[11px] text-slate-500 truncate">${esc(r.email)}</div>
+            </div>
+            ${r.status === "approved"
+              ? `<span class="mono text-[11px] font-semibold text-emerald-700 shrink-0">${esc(r.invite_code)}</span>`
+              : `<button type="button" data-approve-req="${esc(r.request_id)}" class="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-medium shrink-0">Approve Admin</button>`}
+          </div>
+        `).join("")
+      : `<div class="text-slate-400 text-center py-2">No pending access requests.</div>`;
+    reqEl.querySelectorAll("[data-approve-req]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const rid = btn.getAttribute("data-approve-req");
+        const res = await api(`/api/access-requests/${encodeURIComponent(rid)}/approve`, {
+          method: "POST",
+          body: JSON.stringify({ role: "CCB Admin" }),
+        });
+        document.getElementById("invite-generated-code").textContent = res.invite_code;
+        document.getElementById("invite-generated-box").classList.remove("hidden");
+        showToast(`Approved ${res.email} with code ${res.invite_code}`, "info");
+        await loadInvites();
+      });
+    });
+
+    const invites = invData.invites || [];
+    listEl.innerHTML = invites.length
+      ? invites.map((inv) => `
+          <div class="flex items-center justify-between px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50">
+            <div>
+              <span class="mono font-semibold text-slate-800">${esc(inv.invite_code)}</span>
+              <span class="ml-1.5 px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px]">${esc(inv.role)}</span>
+            </div>
+            <span class="text-[11px] ${inv.used_by ? "text-slate-400" : "text-emerald-700 font-medium"}">${inv.used_by ? `Used by ${esc(inv.used_by)}` : "Available"}</span>
+          </div>
+        `).join("")
+      : `<div class="text-slate-400 text-center py-2">No invites generated yet.</div>`;
+  } catch (_) {}
+}
+
+document.getElementById("btn-open-invite").addEventListener("click", () => {
+  const m = document.getElementById("invite-modal");
+  m.classList.remove("hidden");
+  m.classList.add("flex");
+  loadInvites();
+});
+document.getElementById("btn-close-invite").addEventListener("click", () => {
+  const m = document.getElementById("invite-modal");
+  m.classList.add("hidden");
+  m.classList.remove("flex");
+});
+document.getElementById("btn-generate-invite").addEventListener("click", async () => {
+  const role = document.getElementById("invite-role-select").value;
+  const res = await api("/api/auth/invites", { method: "POST", body: JSON.stringify({ role }) });
+  document.getElementById("invite-generated-code").textContent = res.invite_code;
+  document.getElementById("invite-generated-box").classList.remove("hidden");
+  await loadInvites();
+});
+document.getElementById("btn-copy-invite").addEventListener("click", () => {
+  const code = document.getElementById("invite-generated-code").textContent;
+  if (code) navigator.clipboard?.writeText(code);
+  showToast("Invite code copied.", "info");
+});
+
 document.getElementById("btn-signin-open").addEventListener("click", () => openAuthModal("signin"));
 document.getElementById("btn-auth-tab-signin").addEventListener("click", () => setAuthMode("signin"));
-document.getElementById("btn-auth-tab-signup").addEventListener("click", () => setAuthMode("signup"));
+document.getElementById("btn-auth-tab-signup").addEventListener("click", () => {
+  setAuthMode("signup");
+  refreshAuthStatus();
+});
 document.getElementById("btn-signout").addEventListener("click", () => {
   state.token = "";
   state.user = null;
@@ -1523,6 +1623,7 @@ document.getElementById("auth-form").addEventListener("submit", async (e) => {
         email,
         password,
         role: document.getElementById("auth-role").value,
+        invite_code: document.getElementById("auth-invite-code").value.trim() || null,
       }
     : { email, password };
   try {

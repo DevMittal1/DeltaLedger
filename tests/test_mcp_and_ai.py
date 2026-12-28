@@ -25,8 +25,22 @@ def temp_db(monkeypatch):
         os.remove(path)
 
 
-def _signup_headers(client: TestClient, email: str, role: str, name: str = "Test User") -> dict[str, str]:
-    r = client.post("/api/auth/signup", json={"email": email, "password": "password123", "name": name, "role": role})
+def _signup_headers(
+    client: TestClient,
+    email: str,
+    role: str,
+    name: str = "Test User",
+    admin_headers: dict[str, str] | None = None,
+) -> dict[str, str]:
+    invite_code = None
+    if admin_headers:
+        inv = client.post("/api/auth/invites", headers=admin_headers, json={"role": role})
+        assert inv.status_code == 200, inv.text
+        invite_code = inv.json()["invite_code"]
+    r = client.post(
+        "/api/auth/signup",
+        json={"email": email, "password": "password123", "name": name, "role": role, "invite_code": invite_code},
+    )
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['token']}"}
 
@@ -38,7 +52,7 @@ def test_mcp_jsonrpc_lifecycle_and_rbac(temp_db):
     assert client.post("/api/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "initialize"}).status_code == 401
 
     admin_headers = _signup_headers(client, "mcp-admin@test.io", "CCB Admin", "MCP Admin")
-    auditor_headers = _signup_headers(client, "mcp-auditor@test.io", "Read-Only Auditor", "MCP Auditor")
+    auditor_headers = _signup_headers(client, "mcp-auditor@test.io", "Read-Only Auditor", "MCP Auditor", admin_headers=admin_headers)
 
     # 1. Initialize & list tools/resources
     r_init = client.post("/api/mcp", headers=admin_headers, json={"jsonrpc": "2.0", "id": 1, "method": "initialize"})
@@ -233,7 +247,7 @@ def test_ai_chat_history_and_background_jobs(temp_db):
     import time
     client = TestClient(app)
     admin_headers = _signup_headers(client, "jobs-admin@test.io", "CCB Admin", "Jobs Admin")
-    auditor_headers = _signup_headers(client, "jobs-auditor@test.io", "Read-Only Auditor", "Jobs Auditor")
+    auditor_headers = _signup_headers(client, "jobs-auditor@test.io", "Read-Only Auditor", "Jobs Auditor", admin_headers=admin_headers)
 
     # 1. AI Chat History persistence
     r1 = client.post("/api/ai/command", headers=admin_headers, json={"message": "What needs my attention right now?"})
