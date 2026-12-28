@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: changeflow
+    runtime: docker
+    plan: free
+    envVars:
+      - key: GOOGLE_API_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: ADK_MODEL
+        value: gemini-3.8-flash
