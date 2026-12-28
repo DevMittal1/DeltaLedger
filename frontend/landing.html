@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DeltaLedger — Agentic PCN-to-Readiness & Immutable Event Ledger</title>
+  <meta name="description" content="DeltaLedger turns messy supplier PDFs, WhatsApp dumps, and dirty ERP exports into audit-ready execution with a forward-only event ledger, deterministic math, Google ADK, and MCP." />
+  <meta name="theme-color" content="#1D4ED8" />
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
+    body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; }
+    .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 antialiased selection:bg-blue-600 selection:text-white">
+
+  <!-- NAVBAR -->
+  <header class="sticky top-0 z-40 border-b border-slate-800/80 bg-slate-950/85 backdrop-blur-md">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+      <a href="/" class="flex items-center gap-2.5">
+        <span class="w-8 h-8 rounded-lg bg-blue-600 text-white font-bold text-xs flex items-center justify-center tracking-tight shadow-sm">DL</span>
+        <span class="font-semibold text-base tracking-tight text-white">DeltaLedger</span>
+      </a>
+      <nav class="hidden md:flex items-center gap-6 text-xs font-medium text-slate-400">
+        <a href="#architecture" class="hover:text-white transition">Architecture</a>
+        <a href="#guardrails" class="hover:text-white transition">AI-vs-Code Guardrails</a>
+        <a href="#normalizer" class="hover:text-white transition">4-Stage Normalizer</a>
+        <a href="https://github.com/DevMittal1/DeltaLedger" target="_blank" rel="noreferrer" class="hover:text-white transition">GitHub</a>
+      </nav>
+      <div class="flex items-center gap-2.5">
+        <a href="/app" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shadow-sm transition">
+          Open Workspace →
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <!-- HERO -->
+  <section class="relative overflow-hidden border-b border-slate-900">
+    <div class="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-blue-900/25 via-slate-950 to-slate-950 pointer-events-none"></div>
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 py-16 sm:py-24 relative grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+      <div class="lg:col-span-7 space-y-6">
+        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-900 border border-slate-800 text-[11px] font-medium text-blue-300">
+          <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+          <span>Forward-Only Event Ledger · Google ADK + MCP</span>
+        </div>
+        <h1 class="text-3xl sm:text-5xl font-extrabold tracking-tight text-white leading-[1.1]">
+          Turn Messy Supplier Chaos into <span class="text-blue-400">Audit-Ready Execution.</span>
+        </h1>
+        <p class="text-sm sm:text-base text-slate-400 leading-relaxed max-w-2xl">
+          DeltaLedger sits in front of unstructured supplier PCN PDFs, 3-topic WhatsApp dumps, and dirty SAP exports with <code class="mono text-rose-300">#REF!</code> errors. It pairs Gemini-powered extraction and tool-calling with deterministic engineering math and an immutable ledger.
+        </p>
+        <div class="flex flex-wrap items-center gap-3 pt-1">
+          <a href="/app" class="px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold shadow-lg shadow-blue-900/30 transition">
+            Launch Live Workspace →
+          </a>
+          <a href="#architecture" class="px-5 py-3 rounded-xl border border-slate-700 bg-slate-900/70 hover:bg-slate-800 text-slate-200 text-sm font-medium transition">
+            Explore Architecture
+          </a>
+        </div>
+        <div class="pt-3 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-slate-500">
+          <span>✓ Zero-Time-Travel Postgres/SQLite Ledger</span>
+          <span>✓ 14-Tool MCP Server</span>
+          <span>✓ Zero Hardcoded Timelines</span>
+        </div>
+      </div>
+
+      <!-- LIVE PIPELINE PREVIEW CARD -->
+      <div class="lg:col-span-5">
+        <div class="rounded-2xl border border-slate-800 bg-slate-900/90 shadow-2xl overflow-hidden">
+          <div class="px-4 py-2.5 bg-slate-900 border-b border-slate-800 flex items-center justify-between text-[11px] mono text-slate-400">
+            <span>deltaledger-pipeline · live</span>
+            <span class="text-emerald-400">● append-only</span>
+          </div>
+          <div class="p-4 space-y-3 text-xs mono">
+            <div class="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-1">
+              <div class="text-[10px] text-slate-500 uppercase">1. Messy Input (WhatsApp + SAP CSV)</div>
+              <div class="text-slate-300">"Fab 7 samples +3w, AOI 18.4% FAIL, DE01 burn=NULL"</div>
+            </div>
+            <div class="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-1.5">
+              <div class="text-[10px] text-blue-400 uppercase">2. Guardrailed AI + Deterministic Split</div>
+              <div class="flex items-center justify-between text-slate-300">
+                <span>SCHEDULE_SLIP (+3w)</span>
+                <span class="px-1.5 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-800 text-[10px]">STALE: APR-02</span>
+              </div>
+              <div class="flex items-center justify-between text-slate-300">
+                <span>READING_FAIL (AOI 18.4%)</span>
+                <span class="px-1.5 py-0.5 rounded bg-rose-950 text-rose-300 border border-rose-800 text-[10px]">Task → SMT</span>
+              </div>
+              <div class="flex items-center justify-between text-slate-300">
+                <span>DE01 burn = NULL</span>
+                <span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px]">Quarantined (≠ 0)</span>
+              </div>
+            </div>
+            <div class="rounded-lg bg-blue-950/40 border border-blue-800/60 p-3 flex items-center justify-between">
+              <span class="text-blue-200">EVT-05 committed · Zero Time Travel</span>
+              <span class="text-emerald-400">✓ Audited</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3 CORE PILLARS -->
+  <section id="architecture" class="max-w-6xl mx-auto px-4 sm:px-6 py-16 sm:py-20 space-y-10">
+    <div class="max-w-2xl space-y-2">
+      <h2 class="text-2xl sm:text-3xl font-bold text-white">Built for Real Enterprise Chaos</h2>
+      <p class="text-sm text-slate-400">No toy linear progress bars. Every operational update appends forward and ripples deterministically.</p>
+    </div>
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+      <div class="rounded-2xl border border-slate-800 bg-slate-900/60 p-6 space-y-3">
+        <div class="text-xs font-semibold uppercase tracking-wider text-blue-400 mono">01 · Zero Onboarding AI</div>
+        <h3 class="text-base font-semibold text-white">Google ADK + 14 MCP Tools</h3>
+        <p class="text-xs text-slate-400 leading-relaxed">
+          Drop any file anywhere or press <code class="mono text-slate-200">⌘K</code>. The multi-agent coordinator splits multi-event chats, previews downstream ripples, and persists full session history.
+        </p>
+      </div>
+      <div class="rounded-2xl border border-slate-800 bg-slate-900/60 p-6 space-y-3">
+        <div class="text-xs font-semibold uppercase tracking-wider text-emerald-400 mono">02 · Append-Only Ledger</div>
+        <h3 class="text-base font-semibold text-white">Zero Time Travel</h3>
+        <p class="text-xs text-slate-400 leading-relaxed">
+          Enforced at the database trigger layer (<code class="mono text-slate-200">BEFORE UPDATE/DELETE</code>). Case state—float, readings, approvals, tasks—is projected purely from immutable events.
+        </p>
+      </div>
+      <div class="rounded-2xl border border-slate-800 bg-slate-900/60 p-6 space-y-3">
+        <div class="text-xs font-semibold uppercase tracking-wider text-amber-400 mono">03 · Asymmetric DoA</div>
+        <h3 class="text-base font-semibold text-white">Plant Playbooks & OOO Routing</h3>
+        <p class="text-xs text-slate-400 leading-relaxed">
+          Separates NCNR LTB commitments from ASC 330 E&O write-off caps, auto-delegates out-of-office owners, and runs background SLA escalation sweeps.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- GUARDRAILS & NORMALIZER -->
+  <section id="guardrails" class="border-t border-slate-900 bg-slate-900/30">
+    <div id="normalizer" class="max-w-6xl mx-auto px-4 sm:px-6 py-16 grid grid-cols-1 md:grid-cols-2 gap-6">
+      <div class="rounded-2xl border border-slate-800 bg-slate-950 p-6 space-y-3">
+        <h3 class="text-base font-semibold text-white">Hard AI-vs-Code Boundary</h3>
+        <ul class="space-y-2 text-xs text-slate-400">
+          <li>• <strong class="text-slate-200">LLM Scope:</strong> Vision OCR, structured JSON extraction with confidence & verbatim quotes, multi-event splitting, and <code class="mono text-blue-300">EVT-xx</code> cited Q&A.</li>
+          <li>• <strong class="text-slate-200">Deterministic Code:</strong> Stock cover, critical-path float, <code class="mono">REEL → EA</code>, <code class="mono">PER_MONTH → /wk</code>, FX rates, DoA selection, and MES breakpoints (<code class="mono">old = new - 1</code>).</li>
+          <li>• <strong class="text-slate-200">Strict NULL Refusal:</strong> Never guesses missing values or silently coerces <code class="mono text-rose-300">#REF!</code> / <code class="mono text-rose-300">NULL</code> to <code class="mono">0</code>.</li>
+        </ul>
+      </div>
+      <div class="rounded-2xl border border-slate-800 bg-slate-950 p-6 space-y-3">
+        <h3 class="text-base font-semibold text-white">4-Stage ERP & EMS Normalizer</h3>
+        <ul class="space-y-2 text-xs text-slate-400">
+          <li>• <strong class="text-slate-200">Stage 1:</strong> Auto-detects header rows across the first 20 lines, skipping SAP banner preambles.</li>
+          <li>• <strong class="text-slate-200">Stage 2:</strong> Normalizes base MPNs (strips <code class="mono">TR/-TRAY/G4</code>), plant codes, mixed date formats, and currencies.</li>
+          <li>• <strong class="text-slate-200">Stage 3:</strong> Deduplicates on <code class="mono">(plant, sloc, ipn, batch)</code>, segregates Usable/QA/Scrap/CM stock, and flattens nested EMS JSON.</li>
+          <li>• <strong class="text-slate-200">Stage 4:</strong> Quarantines bad cells and emits delta-only <code class="mono text-blue-300">PLANT_SYNC</code> events.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- CTA FOOTER -->
+  <section class="border-t border-slate-900">
+    <div class="max-w-4xl mx-auto px-4 sm:px-6 py-16 text-center space-y-5">
+      <h2 class="text-2xl sm:text-3xl font-bold text-white">Ready to test it on messy real-world data?</h2>
+      <p class="text-sm text-slate-400">Drop a supplier notice, WhatsApp dump, or SAP export directly into the workspace.</p>
+      <a href="/app" class="inline-block px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold shadow-lg shadow-blue-900/30 transition">
+        Open DeltaLedger Workspace →
+      </a>
+    </div>
+  </section>
+
+  <footer class="border-t border-slate-900 py-6 text-center text-xs text-slate-600">
+    DeltaLedger · Folder-First PCN-to-Readiness Orchestration · Append-Only Event Ledger
+  </footer>
+</body>
+</html>

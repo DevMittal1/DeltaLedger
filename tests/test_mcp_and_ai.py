@@ -17,6 +17,7 @@ from backend.services.ledger import append_event
 def temp_db(monkeypatch):
     fd, path = tempfile.mkstemp(suffix=".db")
     os.close(fd)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.setattr(db_mod, "DEFAULT_DB_PATH", path)
     db_mod.init_db(path)
     yield path
@@ -30,7 +31,7 @@ def test_mcp_jsonrpc_lifecycle_and_rbac(temp_db):
     # 1. Initialize & list tools/resources
     r_init = client.post("/api/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "initialize"})
     assert r_init.status_code == 200
-    assert r_init.json()["result"]["serverInfo"]["name"] == "changeflow-mcp"
+    assert r_init.json()["result"]["serverInfo"]["name"] == "deltaledger-mcp"
 
     r_tools = client.post("/api/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
     tool_names = {t["name"] for t in r_tools.json()["result"]["tools"]}
@@ -195,7 +196,7 @@ def test_google_adk_agent_hierarchy_and_tools(temp_db):
         tool_log_forward_event,
     )
 
-    assert root_agent.name == "changeflow_coordinator"
+    assert root_agent.name == "deltaledger_coordinator"
     sub_names = {a.name for a in root_agent.sub_agents}
     assert sub_names == {"intake_and_triage_agent", "plant_and_doa_agent", "ledger_and_execution_agent"}
 

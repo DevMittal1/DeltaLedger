@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: changeflow
+    name: deltaledger
     runtime: docker
     plan: free
     envVars:

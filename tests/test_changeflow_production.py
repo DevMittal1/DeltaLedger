@@ -36,6 +36,7 @@ from backend.services.rule_engine import evaluate_event_rules
 def temp_db(monkeypatch):
     fd, path = tempfile.mkstemp(suffix=".db")
     os.close(fd)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.setattr(db_mod, "DEFAULT_DB_PATH", path)
     db_mod.init_db(path)
     yield path
@@ -220,9 +221,9 @@ def test_multimodal_split_ooo_delegation_and_rules(temp_db):
 def test_api_rbac_and_grounded_copilot(temp_db):
     client = TestClient(app)
 
-    # Frontend serves 200
-    r_home = client.get("/")
-    assert r_home.status_code == 200
+    # Landing page & Workspace app serve 200
+    assert client.get("/").status_code == 200
+    assert client.get("/app").status_code == 200
 
     # Create case as CCB Admin
     r_create = client.post(

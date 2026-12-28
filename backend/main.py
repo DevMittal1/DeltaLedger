@@ -79,7 +79,7 @@ async def lifespan(_: FastAPI):
         task.cancel()
 
 
-app = FastAPI(title="ChangeFlow Production API", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="DeltaLedger Production API", version="1.0.0", lifespan=lifespan)
 
 _cors_origins = [
     o.strip()
@@ -1028,6 +1028,11 @@ if os.path.isdir(FRONTEND_DIR):
 
 
 @app.get("/")
+def serve_landing() -> FileResponse:
+    return FileResponse(os.path.join(FRONTEND_DIR, "landing.html"))
+
+
+@app.get("/app")
 def serve_frontend() -> FileResponse:
     return FileResponse(os.path.join(FRONTEND_DIR, "index.html"))
 

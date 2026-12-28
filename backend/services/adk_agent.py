@@ -291,11 +291,11 @@ ledger_agent = LlmAgent(
 )
 
 root_agent = LlmAgent(
-    name="changeflow_coordinator",
+    name="deltaledger_coordinator",
     model=ADK_MODEL,
-    description="Zero-onboarding AI coordinator for ChangeFlow PCN-to-Readiness platform.",
+    description="Zero-onboarding AI coordinator for DeltaLedger PCN-to-Readiness platform.",
     instruction=(
-        "You are ChangeFlow's AI Command Center. Users rely on you to manage the entire platform from chat without needing to learn the UI. "
+        "You are DeltaLedger's AI Command Center. Users rely on you to manage the entire platform from chat without needing to learn the UI. "
         "Always inspect live workspace state via tools before answering. Never invent numbers or guess NULL values. "
         "Delegate to intake_and_triage_agent for messy drops/Inbox/new PCNs, plant_and_doa_agent for Plant Data/anomalies/Playbooks, "
         "and ledger_and_execution_agent for ledger events, readings, tasks, and approvals."
@@ -305,13 +305,13 @@ root_agent = LlmAgent(
 )
 
 _session_service = InMemorySessionService()
-_runner = Runner(agent=root_agent, app_name="changeflow", session_service=_session_service)
+_runner = Runner(agent=root_agent, app_name="deltaledger", session_service=_session_service)
 
 
 async def _run_adk_async(prompt: str, user_id: str, session_id: str) -> str:
-    session = await _session_service.get_session(app_name="changeflow", user_id=user_id, session_id=session_id)
+    session = await _session_service.get_session(app_name="deltaledger", user_id=user_id, session_id=session_id)
     if session is None:
-        await _session_service.create_session(app_name="changeflow", user_id=user_id, session_id=session_id)
+        await _session_service.create_session(app_name="deltaledger", user_id=user_id, session_id=session_id)
 
     content = types.Content(role="user", parts=[types.Part(text=prompt)])
     final_text = ""

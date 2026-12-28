@@ -479,7 +479,7 @@ def handle_jsonrpc(req: Dict[str, Any], role: str = "CCB Admin", actor_id: str =
             result = {
                 "protocolVersion": MCP_PROTOCOL_VERSION,
                 "capabilities": {"tools": {}, "resources": {}},
-                "serverInfo": {"name": "changeflow-mcp", "version": "1.0.0"},
+                "serverInfo": {"name": "deltaledger-mcp", "version": "1.0.0"},
             }
         elif method == "tools/list":
             result = {"tools": MCP_TOOLS}
