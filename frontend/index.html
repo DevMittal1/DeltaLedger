@@ -368,16 +368,10 @@
           <label for="auth-password" class="block text-xs font-medium text-slate-700 mb-1">Password</label>
           <input id="auth-password" type="password" required minlength="6" placeholder="Minimum 6 characters" class="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-blue-600/20">
         </div>
-        <div id="auth-signup-hint" class="hidden px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-600"></div>
+        <div id="auth-signup-hint" class="hidden px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-600">Invite-only workspace: enter a single-use invite code from your CCB Admin or platform operator.</div>
         <div id="auth-invite-wrap" class="hidden">
-          <label for="auth-invite-code" class="block text-xs font-medium text-slate-700 mb-1">Admin Invite Code</label>
+          <label for="auth-invite-code" class="block text-xs font-medium text-slate-700 mb-1">Invite Code</label>
           <input id="auth-invite-code" type="text" placeholder="e.g. DL-A1B2-C3D4" class="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs mono uppercase focus:outline-none focus:ring-2 focus:ring-blue-600/20">
-        </div>
-        <div id="auth-role-wrap" class="hidden">
-          <label for="auth-role" class="block text-xs font-medium text-slate-700 mb-1">Workspace Role</label>
-          <select id="auth-role" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-blue-600/20">
-            <option value="CCB Admin">CCB Admin</option>
-          </select>
         </div>
         <div id="auth-error" class="hidden px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs"></div>
         <button id="auth-submit-btn" type="submit" class="w-full py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition">Sign In</button>

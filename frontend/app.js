@@ -1486,7 +1486,6 @@ async function refreshAuthStatus() {
 function setAuthMode(mode) {
   authMode = mode;
   const isSignup = mode === "signup";
-  const isBootstrap = signupMode === "bootstrap";
   const tabSignin = document.getElementById("btn-auth-tab-signin");
   const tabSignup = document.getElementById("btn-auth-tab-signup");
   tabSignin.className = isSignup
@@ -1496,17 +1495,10 @@ function setAuthMode(mode) {
     ? "py-1.5 rounded-md bg-white text-slate-900 shadow-xs"
     : "py-1.5 rounded-md text-slate-600 hover:text-slate-900";
   document.getElementById("auth-name-wrap").classList.toggle("hidden", !isSignup);
-  document.getElementById("auth-role-wrap").classList.toggle("hidden", !(isSignup && isBootstrap));
-  document.getElementById("auth-invite-wrap").classList.toggle("hidden", !(isSignup && !isBootstrap));
-  const hint = document.getElementById("auth-signup-hint");
-  hint.classList.toggle("hidden", !isSignup);
-  if (isSignup) {
-    hint.textContent = isBootstrap
-      ? "Initial workspace setup: the first account becomes CCB Admin."
-      : "Invite-only workspace: enter a single-use invite code from your CCB Admin.";
-  }
+  document.getElementById("auth-invite-wrap").classList.toggle("hidden", !isSignup);
+  document.getElementById("auth-signup-hint").classList.toggle("hidden", !isSignup);
   document.getElementById("auth-name").required = isSignup;
-  document.getElementById("auth-invite-code").required = isSignup && !isBootstrap;
+  document.getElementById("auth-invite-code").required = isSignup;
   document.getElementById("auth-submit-btn").textContent = isSignup ? "Create Account" : "Sign In";
   document.getElementById("auth-error").classList.add("hidden");
 }
@@ -1593,7 +1585,6 @@ document.getElementById("auth-form").addEventListener("submit", async (e) => {
         name: document.getElementById("auth-name").value.trim(),
         email,
         password,
-        role: document.getElementById("auth-role").value,
         invite_code: document.getElementById("auth-invite-code").value.trim() || null,
       }
     : { email, password };

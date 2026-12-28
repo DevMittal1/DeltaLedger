@@ -37,6 +37,14 @@
 
     <div id="status-msg" class="hidden px-4 py-2.5 rounded-xl text-xs"></div>
 
+    <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 flex flex-wrap items-end gap-3">
+      <div class="flex-1 min-w-[240px]">
+        <label for="new-ws-name" class="block text-xs font-medium text-slate-300 mb-1.5">Create New Workspace &amp; Mint CCB Admin Invite</label>
+        <input id="new-ws-name" type="text" placeholder="e.g. DeltaLedger Internal or Apex Plant DE01" class="w-full px-3.5 py-2 rounded-lg bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-blue-500">
+      </div>
+      <button id="btn-create-ws" type="button" class="px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold">Create &amp; Mint Invite</button>
+    </div>
+
     <div class="rounded-2xl border border-slate-800 bg-slate-900/70 overflow-hidden">
       <div class="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between">
         <h2 class="text-sm font-semibold text-white">Workspace Invite Requests</h2>
@@ -108,6 +116,23 @@
         });
       });
     }
+
+    document.getElementById("btn-create-ws").addEventListener("click", async () => {
+      const key = keyInput.value.trim();
+      const name = document.getElementById("new-ws-name").value.trim();
+      if (!key) { showStatus("Enter PLATFORM_ADMIN_KEY first.", true); return; }
+      if (!name) { showStatus("Enter a workspace name.", true); return; }
+      sessionStorage.setItem(KEY_STORAGE, key);
+      const r = await fetch("/api/platform/workspaces", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Platform-Admin-Key": key },
+        body: JSON.stringify({ name, role: "CCB Admin" }),
+      });
+      const out = await r.json();
+      if (!r.ok) { showStatus(out.detail || "Failed to create workspace", true); return; }
+      document.getElementById("new-ws-name").value = "";
+      showStatus(`Created ${out.workspace_name} (${out.workspace_id}) — CCB Admin Invite Code: ${out.invite_code}`);
+    });
 
     document.getElementById("btn-load-requests").addEventListener("click", loadRequests);
     if (keyInput.value) loadRequests();

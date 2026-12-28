@@ -18,6 +18,7 @@ def temp_db(monkeypatch):
     fd, path = tempfile.mkstemp(suffix=".db")
     os.close(fd)
     monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv("PLATFORM_ADMIN_KEY", "test-platform-key")
     monkeypatch.setattr(db_mod, "DEFAULT_DB_PATH", path)
     db_mod.init_db(path)
     yield path
@@ -32,11 +33,18 @@ def _signup_headers(
     name: str = "Test User",
     admin_headers: dict[str, str] | None = None,
 ) -> dict[str, str]:
-    invite_code = None
     if admin_headers:
         inv = client.post("/api/auth/invites", headers=admin_headers, json={"role": role})
         assert inv.status_code == 200, inv.text
         invite_code = inv.json()["invite_code"]
+    else:
+        ws = client.post(
+            "/api/platform/workspaces",
+            headers={"X-Platform-Admin-Key": "test-platform-key"},
+            json={"name": f"Workspace for {email}", "role": role},
+        )
+        assert ws.status_code == 200, ws.text
+        invite_code = ws.json()["invite_code"]
     r = client.post(
         "/api/auth/signup",
         json={"email": email, "password": "password123", "name": name, "role": role, "invite_code": invite_code},
@@ -90,10 +98,16 @@ def test_mcp_jsonrpc_lifecycle_and_rbac(temp_db):
     assert r_cp.json()["result"]["structuredContent"]["created"] is True
 
     # Add an LTB_PO approval to verify ripple preview
-    with db_mod.get_conn(temp_db) as conn:
-        append_event(conn, "PCN-2026-MCP-01", "APPROVAL_CREATED", "u", "Admin", "UI", {
-            "approval_id": "APR-02", "scope": "LTB_PO", "title": "LTB PO", "status": "APPROVED"
-        })
+    r_apr = client.post(
+        "/api/cases/PCN-2026-MCP-01/events",
+        headers=admin_headers,
+        json={
+            "event_type": "APPROVAL_CREATED",
+            "summary": "LTB PO",
+            "payload": {"approval_id": "APR-02", "scope": "LTB_PO", "title": "LTB PO", "status": "APPROVED"},
+        },
+    )
+    assert r_apr.status_code == 200
 
     # 3. Staged ripple preview (confirm=False) does NOT mutate DB
     r_prev = client.post(

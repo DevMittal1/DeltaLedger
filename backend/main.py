@@ -27,6 +27,7 @@ from backend.services.auth import (
     VALID_ROLES,
     approve_access_request,
     create_invite,
+    create_workspace_and_invite,
     decode_access_token,
     get_auth_status,
     list_access_requests,
@@ -195,6 +196,11 @@ class AccessRequestReq(BaseModel):
     notes: str = ""
 
 
+class CreateWorkspaceReq(BaseModel):
+    name: str
+    role: str = "CCB Admin"
+
+
 @app.get("/api/auth/status")
 def auth_status() -> Dict[str, Any]:
     return get_auth_status()
@@ -269,6 +275,17 @@ def platform_approve_access_request(
         return approve_access_request(request_id, operator, req.role)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.post("/api/platform/workspaces")
+def platform_create_workspace(
+    req: CreateWorkspaceReq,
+    operator: str = Depends(require_platform_admin),
+) -> Dict[str, Any]:
+    try:
+        return create_workspace_and_invite(req.name, created_by=operator, role=req.role)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 # ---------- REQUEST MODELS ----------

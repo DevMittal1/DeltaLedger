@@ -224,12 +224,20 @@ def _signup_headers(
     role: str,
     name: str = "Test User",
     admin_headers: dict[str, str] | None = None,
+    platform_key: str = "test-platform-key",
 ) -> dict[str, str]:
-    invite_code = None
     if admin_headers:
         inv = client.post("/api/auth/invites", headers=admin_headers, json={"role": role})
         assert inv.status_code == 200, inv.text
         invite_code = inv.json()["invite_code"]
+    else:
+        ws = client.post(
+            "/api/platform/workspaces",
+            headers={"X-Platform-Admin-Key": platform_key},
+            json={"name": f"Workspace for {email}", "role": role},
+        )
+        assert ws.status_code == 200, ws.text
+        invite_code = ws.json()["invite_code"]
     r = client.post(
         "/api/auth/signup",
         json={"email": email, "password": "password123", "name": name, "role": role, "invite_code": invite_code},
@@ -251,17 +259,20 @@ def test_api_rbac_and_grounded_copilot(temp_db, monkeypatch):
     assert client.get("/api/workspace").status_code == 401
     assert client.post("/api/copilot/ask", json={"question": "Hello"}).status_code == 401
 
-    # First user bootstraps as CCB Admin
-    admin_headers = _signup_headers(client, "admin@test.io", "CCB Admin", "CCB Admin")
-
-    # Public uninvited signup is blocked once an admin exists
+    # Even on an empty DB (0 users), public uninvited signup is blocked
     r_uninvited = client.post(
         "/api/auth/signup",
         json={"email": "stranger@evil.io", "password": "password123", "name": "Stranger", "role": "CCB Admin"},
     )
     assert r_uninvited.status_code == 403
 
-    # Additional users require an admin-issued invite code
+    # Platform operator creates Workspace 1 and mints its CCB Admin invite
+    admin_headers = _signup_headers(client, "admin@test.io", "CCB Admin", "CCB Admin")
+
+    # Workspace CCB Admin cannot create other workspaces (platform-only)
+    assert client.post("/api/platform/workspaces", headers=admin_headers, json={"name": "Rogue WS"}).status_code == 401
+
+    # Additional teammates in Workspace 1 require a Workspace 1 CCB Admin invite
     auditor_headers = _signup_headers(client, "auditor@test.io", "Read-Only Auditor", "Auditor", admin_headers=admin_headers)
 
     # Landing page access request -> Platform Operator approval -> Isolated multi-tenant workspace

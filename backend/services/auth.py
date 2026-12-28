@@ -73,7 +73,28 @@ def get_auth_status() -> Dict[str, Any]:
         count = int(row["cnt"]) if row else 0
     return {
         "has_users": count > 0,
-        "signup_mode": "invite_only" if count > 0 else "bootstrap",
+        "signup_mode": "invite_only",
+    }
+
+
+def create_workspace_and_invite(
+    company_name: str,
+    created_by: str = "platform-owner",
+    role: str = "CCB Admin",
+) -> Dict[str, Any]:
+    clean_name = (company_name or "").strip()
+    if not clean_name:
+        raise ValueError("Workspace name is required")
+    ws_id = f"WS-{uuid.uuid4().hex[:8].upper()}"
+    with get_shared_conn() as conn:
+        conn.execute("INSERT INTO workspaces (workspace_id, name) VALUES (?, ?)", (ws_id, clean_name))
+    init_workspace_db(ws_id)
+    inv = create_invite(role, created_by, workspace_id=ws_id)
+    return {
+        "workspace_id": ws_id,
+        "workspace_name": clean_name,
+        "invite_code": inv["invite_code"],
+        "role": role,
     }
 
 
@@ -175,32 +196,23 @@ def signup_user(
         if existing:
             raise ValueError("An account with this email already exists")
 
-        user_count_row = conn.execute("SELECT COUNT(*) AS cnt FROM users").fetchone()
-        user_count = int(user_count_row["cnt"]) if user_count_row else 0
-
-        if user_count == 0:
-            assigned_role = role if role in VALID_ROLES else "CCB Admin"
-            ws_id = "WS-DEFAULT"
-            ws_name = "Default Workspace"
-            conn.execute("INSERT OR IGNORE INTO workspaces (workspace_id, name) VALUES (?, ?)", (ws_id, ws_name))
-        else:
-            code = (invite_code or "").strip().upper()
-            if not code:
-                raise PermissionError("Public signup is disabled. An invite code from a CCB Admin is required.")
-            inv = conn.execute(
-                "SELECT invite_code, role, workspace_id, used_by FROM invites WHERE invite_code = ?",
-                (code,),
-            ).fetchone()
-            if not inv or inv["used_by"] is not None:
-                raise PermissionError("Invalid or already-used invite code.")
-            assigned_role = inv["role"]
-            ws_id = inv["workspace_id"] or "WS-DEFAULT"
-            ws_row = conn.execute("SELECT name FROM workspaces WHERE workspace_id = ?", (ws_id,)).fetchone()
-            ws_name = ws_row["name"] if ws_row else ws_id
-            conn.execute(
-                "UPDATE invites SET used_by = ?, used_at = ? WHERE invite_code = ?",
-                (clean_email, datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), code),
-            )
+        code = (invite_code or "").strip().upper()
+        if not code:
+            raise PermissionError("Public signup is disabled. An invite code is required.")
+        inv = conn.execute(
+            "SELECT invite_code, role, workspace_id, used_by FROM invites WHERE invite_code = ?",
+            (code,),
+        ).fetchone()
+        if not inv or inv["used_by"] is not None:
+            raise PermissionError("Invalid or already-used invite code.")
+        assigned_role = inv["role"]
+        ws_id = inv["workspace_id"] or "WS-DEFAULT"
+        ws_row = conn.execute("SELECT name FROM workspaces WHERE workspace_id = ?", (ws_id,)).fetchone()
+        ws_name = ws_row["name"] if ws_row else ws_id
+        conn.execute(
+            "UPDATE invites SET used_by = ?, used_at = ? WHERE invite_code = ?",
+            (clean_email, datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), code),
+        )
 
         conn.execute(
             "INSERT INTO users (user_id, email, name, password_hash, role, workspace_id) VALUES (?, ?, ?, ?, ?, ?)",
