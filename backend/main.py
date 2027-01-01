@@ -22,7 +22,7 @@ load_dotenv(override=False)
 
 from backend.db import get_conn, init_db, reset_current_workspace, set_current_workspace
 from backend.mcp_server import handle_jsonrpc
-from backend.services.ai_orchestrator import handle_ai_command
+from backend.services.ai_orchestrator import generate_inline_assist, handle_ai_command
 from backend.services.auth import (
     VALID_ROLES,
     approve_access_request,
@@ -1096,6 +1096,19 @@ class EnqueueJobReq(BaseModel):
     job_type: str
     title: Optional[str] = None
     params: Dict[str, Any] = {}
+
+
+class InlineAssistReq(BaseModel):
+    kind: str
+    payload: Dict[str, Any] = {}
+
+
+@app.post("/api/ai/inline-assist")
+def api_ai_inline_assist(
+    req: InlineAssistReq,
+    actor: Dict[str, str] = Depends(get_actor),
+) -> Dict[str, Any]:
+    return generate_inline_assist(req.kind, req.payload, role=actor["role"])
 
 
 @app.post("/api/ai/command")

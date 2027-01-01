@@ -1015,14 +1015,17 @@ function buildApprovalsTasksHtml(c) {
           <div class="px-4 py-3 bg-slate-50/70 border-b border-slate-200"><h2 class="text-xs font-semibold uppercase tracking-wider text-slate-700">Internal DoA Approvals (${c.approvals.length})</h2></div>
           <div class="divide-y divide-slate-100">
             ${c.approvals.length ? c.approvals.map((a) => `
-              <div class="p-4 space-y-2 text-xs ${a.status === "STALE" ? "bg-rose-50/40" : ""}">
+              <div class="group relative p-4 space-y-2 text-xs ${a.status === "STALE" ? "bg-rose-50/40" : ""}">
                 <div class="flex justify-between items-start gap-2">
                   <div>
                     <div class="font-semibold text-slate-900">${esc(a.title)}</div>
                     <div class="text-[11px] text-slate-500 mt-0.5">${esc(a.why)}</div>
                     ${a.stale_reason ? `<div class="mt-1.5 text-[11px] text-rose-800 bg-rose-100/80 border border-rose-200 px-2.5 py-1 rounded"><strong>STALE (${esc(a.stale_trigger_event_id)}):</strong> ${esc(a.stale_reason)}</div>` : ""}
                   </div>
-                  <span class="px-2 py-0.5 rounded border text-[10px] font-semibold mono shrink-0 ${a.status === "STALE" ? "bg-rose-100 text-rose-800 border-rose-300" : a.status === "APPROVED" ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-700"}">${esc(a.status)}</span>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    ${a.status === "STALE" ? `<button type="button" data-ai-stale="${esc(a.id)}" class="opacity-0 group-hover:opacity-100 transition px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-semibold" title="AI Insight">✦</button>` : ""}
+                    <span class="px-2 py-0.5 rounded border text-[10px] font-semibold mono ${a.status === "STALE" ? "bg-rose-100 text-rose-800 border-rose-300" : a.status === "APPROVED" ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-700"}">${esc(a.status)}</span>
+                  </div>
                 </div>
                 ${canEdit && (a.status === "PENDING" || a.status === "STALE") ? `<div class="flex justify-end gap-2 pt-1"><button data-apr-dec="${esc(a.id)}::REJECTED" class="px-2.5 py-1 rounded border border-rose-200 bg-rose-50 text-rose-700 text-[11px]">Reject</button><button data-apr-dec="${esc(a.id)}::APPROVED" class="px-3 py-1 rounded bg-blue-700 text-white text-[11px] font-medium">${a.status === "STALE" ? "Re-Confirm & Approve" : "Approve"}</button></div>` : ""}
               </div>`).join("") : `<div class="p-5 text-xs text-slate-500 text-center">No approval gates yet.</div>`}
@@ -1172,7 +1175,7 @@ function renderPlantDataView(pane) {
                 const isEd = state.editingCell && state.editingCell.r === ri && state.editingCell.c === ci;
                 if (isEd) return `<td class="px-2 py-1"><input id="pd-cell-input" type="text" value="${esc(cell)}" class="w-full px-2 py-1 border border-blue-500 rounded mono text-xs bg-white" /></td>`;
                 const isBad = ["NULL", "N/A", "#REF!", "#N/A"].includes(String(cell).trim().toUpperCase());
-                return `<td data-pd-cell="${ri}::${ci}" class="px-3.5 py-2 mono ${isBad ? "text-rose-700 font-semibold bg-rose-50/40" : "text-slate-700"} ${canEdit ? "cursor-pointer hover:bg-blue-50" : ""}">${esc(cell)}</td>`;
+                return `<td data-pd-cell="${ri}::${ci}" class="group relative px-3.5 py-2 mono ${isBad ? "text-rose-700 font-semibold bg-rose-50/40" : "text-slate-700"} ${canEdit ? "cursor-pointer hover:bg-blue-50" : ""}">${esc(cell)}${isBad ? `<button type="button" data-ai-bad="${ri}::${ci}" class="opacity-0 group-hover:opacity-100 transition ml-1.5 px-1 rounded bg-blue-100 text-blue-700 text-[10px] font-bold" title="AI Insight">✦</button>` : ""}</td>`;
               }).join("")}</tr>`).join("")}
             </tbody>
           </table>
@@ -1212,6 +1215,18 @@ function renderPlantDataView(pane) {
     await refreshWorkspace();
   });
   if (f && canEdit) {
+    pane.querySelectorAll("[data-ai-bad]").forEach((btn) =>
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const [r, c] = btn.getAttribute("data-ai-bad").split("::").map(Number);
+        showHoverAiPopover(btn, "quarantine_cell", {
+          table_name: f.table_name,
+          row_index: r,
+          col_name: f.columns[c] || `Col ${c}`,
+          raw_value: f.rows[r]?.[c],
+        });
+      })
+    );
     pane.querySelectorAll("[data-pd-cell]").forEach((td) =>
       td.addEventListener("click", () => {
         const [r, c] = td.getAttribute("data-pd-cell").split("::").map(Number);
@@ -1432,15 +1447,39 @@ function renderAll() {
   renderMain();
 }
 
-// ---------- MODALS ----------
+// ---------- MODALS & GHOST DRAFTS ----------
 let realityCaseId = null;
+function attachGhostTab(inputEl, kind, getPayload) {
+  if (!inputEl) return;
+  inputEl.dataset.ghostText = "";
+  if (!inputEl.dataset.ghostWired) {
+    inputEl.dataset.ghostWired = "1";
+    inputEl.addEventListener("keydown", (e) => {
+      if (e.key === "Tab" && !inputEl.value.trim() && inputEl.dataset.ghostText) {
+        e.preventDefault();
+        inputEl.value = inputEl.dataset.ghostText;
+      }
+    });
+  }
+  api("/api/ai/inline-assist", { method: "POST", body: JSON.stringify({ kind, payload: getPayload() }) })
+    .then((res) => {
+      if (res && res.ghost_text) {
+        inputEl.dataset.ghostText = res.ghost_text;
+        inputEl.placeholder = `${res.ghost_text}  (Tab to accept)`;
+      }
+    })
+    .catch(() => {});
+}
+
 function openRealityModal(cid) {
   realityCaseId = cid;
-  document.getElementById("ru-summary").value = "";
+  const sumEl = document.getElementById("ru-summary");
+  sumEl.value = "";
   document.getElementById("ru-plant").value = "";
   document.getElementById("ru-impact-type").value = "REALITY_UPDATE";
   renderImpactFields();
   document.getElementById("reality-modal").classList.remove("hidden");
+  attachGhostTab(sumEl, "ghost_update", () => ({ case_id: cid }));
 }
 function renderImpactFields() {
   const t = document.getElementById("ru-impact-type").value;
@@ -1475,6 +1514,11 @@ function openTaskModal(caseId = null) {
   if (caseId) document.getElementById("tf-pcn").value = caseId;
   const members = [{ employee_id: "Unassigned", name: "Unassigned" }, ...state.employees];
   document.getElementById("tf-owner").innerHTML = members.map((m) => `<option value="${esc(m.employee_id)}">${esc(m.name)}</option>`).join("");
+  const tfTitle = document.getElementById("tf-title");
+  if (tfTitle) {
+    tfTitle.value = "";
+    attachGhostTab(tfTitle, "ghost_task", () => ({ case_id: document.getElementById("tf-pcn").value }));
+  }
   document.getElementById("task-modal").classList.remove("hidden");
 }
 
@@ -2101,13 +2145,149 @@ window.addEventListener("drop", async (e) => {
   renderCopilotMessages();
 });
 
+function shimmerSkeleton(lines = 3) {
+  const widths = ["w-11/12", "w-9/12", "w-7/12", "w-10/12"];
+  return `<div class="space-y-2 animate-pulse">${Array.from({ length: lines }, (_, i) => `<div class="h-2.5 bg-slate-200 rounded ${widths[i % widths.length]}"></div>`).join("")}</div>`;
+}
+
+async function showHoverAiPopover(anchorEl, kind, payload) {
+  const pop = document.getElementById("ai-hover-popover");
+  const exp = document.getElementById("ai-hover-explanation");
+  const draftWrap = document.getElementById("ai-hover-draft-wrap");
+  const draftEl = document.getElementById("ai-hover-draft");
+  const rect = anchorEl.getBoundingClientRect();
+  pop.style.top = `${Math.min(window.innerHeight - 220, rect.bottom + 8)}px`;
+  pop.style.left = `${Math.min(window.innerWidth - 340, Math.max(12, rect.left - 120))}px`;
+  exp.innerHTML = shimmerSkeleton(2);
+  draftWrap.classList.add("hidden");
+  pop.classList.remove("hidden");
+  try {
+    const res = await api("/api/ai/inline-assist", { method: "POST", body: JSON.stringify({ kind, payload }) });
+    exp.textContent = res.explanation || "No insight available.";
+    if (res.draft_message) {
+      draftEl.textContent = res.draft_message;
+      draftWrap.classList.remove("hidden");
+    }
+  } catch (err) {
+    exp.textContent = err.message || "Failed to load AI insight.";
+  }
+}
+
+document.getElementById("btn-close-hover-ai").addEventListener("click", () => document.getElementById("ai-hover-popover").classList.add("hidden"));
+document.getElementById("btn-copy-hover-draft").addEventListener("click", () => {
+  const txt = document.getElementById("ai-hover-draft").textContent;
+  if (txt) navigator.clipboard?.writeText(txt);
+  showToast("Draft copied.", "ok");
+});
+
+document.addEventListener("click", (e) => {
+  const staleBtn = e.target.closest?.("[data-ai-stale]");
+  if (staleBtn) {
+    e.stopPropagation();
+    const aid = staleBtn.getAttribute("data-ai-stale");
+    const c = state.cases.find((x) => x.case_id === state.route.caseId);
+    const apr = c?.approvals?.find((a) => a.id === aid);
+    if (c && apr) {
+      showHoverAiPopover(staleBtn, "stale_approval", {
+        case_id: c.case_id,
+        approval_id: apr.id,
+        title: apr.title,
+        invalidated_by: apr.stale_trigger_event_id,
+      });
+    }
+  }
+});
+
+function openCmdPalette() {
+  const pal = document.getElementById("ai-cmd-palette");
+  const ctxLabel = state.route.type === "case"
+    ? `${state.route.caseId} · ${state.route.sub || "Overview"}`
+    : state.route.type === "plant_data"
+      ? `Plant Data · ${state.route.dataFile || "Tables"}`
+      : state.route.type;
+  document.getElementById("cmd-context-pill").textContent = ctxLabel;
+  document.getElementById("cmd-palette-result").classList.add("hidden");
+  document.getElementById("cmd-palette-input").value = "";
+  pal.classList.remove("hidden");
+  pal.classList.add("flex");
+  document.getElementById("cmd-palette-input").focus();
+}
+
+function closeCmdPalette() {
+  const pal = document.getElementById("ai-cmd-palette");
+  pal.classList.add("hidden");
+  pal.classList.remove("flex");
+}
+
+document.getElementById("ai-cmd-palette").addEventListener("click", (e) => {
+  if (e.target.id === "ai-cmd-palette") closeCmdPalette();
+});
+
+document.getElementById("cmd-palette-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const inp = document.getElementById("cmd-palette-input");
+  const runBtn = document.getElementById("cmd-palette-run");
+  const resBox = document.getElementById("cmd-palette-result");
+  const msg = inp.value.trim();
+  if (!msg) return;
+  runBtn.disabled = true;
+  runBtn.innerHTML = `<span class="inline-flex items-center gap-1.5"><svg class="w-3 h-3 animate-spin" viewBox="0 0 24 24" fill="none"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path></svg>Running</span>`;
+  resBox.classList.remove("hidden");
+  resBox.innerHTML = shimmerSkeleton(3);
+  try {
+    const res = await api("/api/ai/command", {
+      method: "POST",
+      body: JSON.stringify({
+        message: msg,
+        session_id: state.aiSessionId,
+        case_id: state.route.caseId || null,
+        current_view: state.route.type || null,
+        data_file: state.route.dataFile || null,
+      }),
+    });
+    if (res.session_id) state.aiSessionId = res.session_id;
+    const cits = (res.citations || []).map((c) => `<span class="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 mono text-[10px]">${esc(c)}</span>`).join(" ");
+    const acts = (res.actions || []).map((a, idx) => `<button type="button" data-cmd-act="${idx}" class="px-2.5 py-1 rounded-lg text-[11px] font-medium ${a.style === "primary" ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-700 border border-slate-200"}">${esc(a.label)}</button>`).join(" ");
+    resBox.innerHTML = `
+      <div class="leading-relaxed whitespace-pre-wrap text-slate-800">${esc(res.answer || "")}</div>
+      ${cits ? `<div class="flex flex-wrap gap-1 pt-1">${cits}</div>` : ""}
+      ${acts ? `<div class="flex flex-wrap gap-1.5 pt-2 border-t border-slate-100">${acts}</div>` : ""}
+    `;
+    resBox.querySelectorAll("[data-cmd-act]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const a = res.actions[Number(btn.getAttribute("data-cmd-act"))];
+        if (!a) return;
+        if (a.navigate) { closeCmdPalette(); navigate(a.navigate); return; }
+        if (a.modal === "new_pcn") { closeCmdPalette(); openNewPcnModal(); return; }
+        if (a.tool) {
+          await api("/api/mcp", { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: Date.now(), method: "tools/call", params: { name: a.tool, arguments: a.arguments || {} } }) });
+          showToast(`Executed ${a.label}`, "ok");
+          await refreshWorkspace();
+        }
+      });
+    });
+    if (res.mutated) await refreshWorkspace();
+  } catch (err) {
+    resBox.innerHTML = `<div class="text-rose-700">${esc(err.message)}</div>`;
+  } finally {
+    runBtn.disabled = false;
+    runBtn.textContent = "Run";
+  }
+});
+
 window.addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
     e.preventDefault();
-    document.getElementById("copilot-drawer").classList.remove("hidden");
-    renderCopilotMessages();
-    document.getElementById("copilot-input").focus();
+    if (e.shiftKey) {
+      document.getElementById("copilot-drawer").classList.remove("hidden");
+      renderCopilotMessages();
+      document.getElementById("copilot-input").focus();
+    } else {
+      openCmdPalette();
+    }
   } else if (e.key === "Escape") {
+    closeCmdPalette();
+    document.getElementById("ai-hover-popover").classList.add("hidden");
     document.getElementById("copilot-drawer").classList.add("hidden");
   }
 });
@@ -2117,6 +2297,10 @@ async function initAuthAndWorkspace() {
   if (!state.token) {
     openAuthModal("signin");
     return;
+  }
+  const pane = document.getElementById("main-pane");
+  if (pane) {
+    pane.innerHTML = `<div class="max-w-5xl mx-auto p-6 bg-white rounded-xl border border-slate-200">${shimmerSkeleton(4)}</div>`;
   }
   try {
     const me = await api("/api/auth/me");

@@ -293,3 +293,31 @@ def test_ai_chat_history_and_background_jobs(temp_db):
             break
         time.sleep(0.05)
     assert status == "COMPLETED"
+
+
+def test_inline_ai_assist_and_ghost_drafts(temp_db):
+    client = TestClient(app)
+    assert client.post("/api/ai/inline-assist", json={"kind": "quarantine_cell", "payload": {}}).status_code == 401
+    admin_headers = _signup_headers(client, "inline-admin@test.io", "CCB Admin", "Inline Admin")
+    auditor_headers = _signup_headers(client, "inline-auditor@test.io", "Read-Only Auditor", "Inline Auditor", admin_headers=admin_headers)
+
+    r_q = client.post(
+        "/api/ai/inline-assist",
+        headers=admin_headers,
+        json={"kind": "quarantine_cell", "payload": {"table_name": "sap.csv", "col_name": "Burn", "raw_value": "#REF!"}},
+    )
+    assert r_q.status_code == 200
+    assert r_q.json()["can_apply"] is True
+    assert "#REF!" in r_q.json()["explanation"]
+
+    r_ro = client.post(
+        "/api/ai/inline-assist",
+        headers=auditor_headers,
+        json={"kind": "quarantine_cell", "payload": {"table_name": "sap.csv", "col_name": "Burn", "raw_value": "#REF!"}},
+    )
+    assert r_ro.status_code == 200
+    assert r_ro.json()["can_apply"] is False
+
+    r_ghost = client.post("/api/ai/inline-assist", headers=admin_headers, json={"kind": "ghost_update", "payload": {}})
+    assert r_ghost.status_code == 200
+    assert r_ghost.json()["ghost_text"]

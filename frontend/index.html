@@ -413,6 +413,40 @@
       </div>
     </div>
   </div>
+  <div id="ai-cmd-palette" class="fixed inset-0 bg-slate-900/35 backdrop-blur-xs z-50 hidden items-start justify-center pt-20 p-4">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-xl overflow-hidden">
+      <div class="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+        <div class="flex items-center gap-2 text-xs">
+          <span class="px-1.5 py-0.5 rounded bg-blue-600 text-white font-semibold">✦ AI</span>
+          <span id="cmd-context-pill" class="text-slate-600 font-medium">Workspace</span>
+        </div>
+        <div class="flex items-center gap-2 text-[11px] text-slate-400">
+          <span>Enter to run</span>
+          <span>·</span>
+          <span>Esc to close</span>
+        </div>
+      </div>
+      <form id="cmd-palette-form" class="p-3 border-b border-slate-100 flex items-center gap-2">
+        <input id="cmd-palette-input" type="text" placeholder="Ask about this view, stage a ledger update, or draft a follow-up..." class="flex-1 text-sm text-slate-900 placeholder-slate-400 focus:outline-none" />
+        <button id="cmd-palette-run" type="submit" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">Run</button>
+      </form>
+      <div id="cmd-palette-result" class="hidden p-4 max-h-80 overflow-y-auto space-y-2.5 text-xs text-slate-700 bg-white"></div>
+    </div>
+  </div>
+
+  <div id="ai-hover-popover" class="fixed z-50 hidden w-80 bg-white rounded-xl shadow-xl border border-slate-200 p-3.5 text-xs space-y-2">
+    <div class="flex items-center justify-between">
+      <span class="font-semibold text-slate-900 flex items-center gap-1.5"><span class="text-blue-600">✦</span> AI Insight</span>
+      <button id="btn-close-hover-ai" type="button" class="text-slate-400 hover:text-slate-700 font-bold px-1">&times;</button>
+    </div>
+    <p id="ai-hover-explanation" class="text-slate-600 leading-relaxed"></p>
+    <div id="ai-hover-draft-wrap" class="hidden space-y-1.5 pt-1 border-t border-slate-100">
+      <div class="text-[11px] font-medium text-slate-500">Suggested follow-up</div>
+      <div id="ai-hover-draft" class="p-2 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-700"></div>
+      <button id="btn-copy-hover-draft" type="button" class="px-2.5 py-1 rounded bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-medium">Copy Draft</button>
+    </div>
+  </div>
+
   <div id="toast-box" class="fixed bottom-4 right-4 z-50 space-y-2 pointer-events-none"></div>
   <script src="/static/app.js"></script>
 </body>

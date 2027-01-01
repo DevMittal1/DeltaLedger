@@ -115,3 +115,82 @@ def handle_ai_command(
             return adk_res
 
     return _offline_fallback(msg, target_cid, overview, role, actor_id)
+
+
+def generate_inline_assist(
+    kind: str,
+    payload: Dict[str, Any],
+    role: str = "CCB Admin",
+) -> Dict[str, Any]:
+    """Fast, context-grounded inline helper for hover popovers and Tab ghost drafts."""
+    can_apply = role != "Read-Only Auditor"
+    with get_conn() as conn:
+        if kind == "quarantine_cell":
+            tbl = str(payload.get("table_name") or "Plant Data")
+            raw_val = str(payload.get("raw_value") or "NULL")
+            col_name = str(payload.get("col_name") or "cell")
+            plant = str(payload.get("plant_code") or "")
+            ipn = str(payload.get("ipn") or "")
+            return {
+                "kind": kind,
+                "can_apply": can_apply,
+                "explanation": (
+                    f"Quarantined `{raw_val}` in `{tbl}` ({col_name}). "
+                    "DeltaLedger never coerces missing/broken ERP cells to 0 because that silently corrupts stock cover and LTB math."
+                ),
+                "draft_message": (
+                    f"Hi team — in {tbl}, {plant or 'the plant'} {ipn or 'part'} has `{raw_val}` for `{col_name}`. "
+                    "Can you confirm the verified numeric value so we can clear the blocking task and recalculate LTB?"
+                ),
+            }
+
+        if kind == "stale_approval":
+            cid = str(payload.get("case_id") or "")
+            aid = str(payload.get("approval_id") or "")
+            title = str(payload.get("title") or "Approval")
+            inv_by = str(payload.get("invalidated_by") or "a recent schedule/cost change")
+            return {
+                "kind": kind,
+                "can_apply": can_apply,
+                "explanation": (
+                    f"`{aid}` ({title}) on {cid} was marked STALE by `{inv_by}`. "
+                    "Unrelated Quality/Warehouse gates remain intact; only this scoped commitment needs re-signoff."
+                ),
+                "draft_message": (
+                    f"Re-approval needed for {cid} ({aid} — {title}): invalidated by {inv_by}. "
+                    "Please review updated exposure in Approvals & Tasks and re-approve."
+                ),
+            }
+
+        if kind == "inbox_field":
+            key = str(payload.get("key") or "field")
+            val = str(payload.get("value") or "")
+            quote = str(payload.get("verbatim_quote") or "")
+            conf = payload.get("confidence")
+            return {
+                "kind": kind,
+                "can_apply": can_apply,
+                "explanation": (
+                    f"Extracted `{key}` = `{val}` (confidence {conf}) from verbatim quote: \"{quote[:140]}\". "
+                    "Verify against the source file before filing."
+                ),
+                "draft_message": "",
+            }
+
+        if kind in ("ghost_update", "ghost_task"):
+            cid = str(payload.get("case_id") or "")
+            if cid:
+                proj = project_case(conn, cid)
+                if proj:
+                    stale = [a for a in proj.get("approvals", []) if a.get("status") == "STALE"]
+                    if kind == "ghost_task":
+                        if stale:
+                            return {"ghost_text": f"Re-validate {stale[0]['id']} ({stale[0]['title']}) after {stale[0].get('invalidated_by') or 'latest update'}"}
+                        return {"ghost_text": f"Confirm supplier sample qualification & plant burn for {proj['base_mpn']}"}
+                    latest = (proj.get("ledger") or [{}])[0]
+                    return {
+                        "ghost_text": f"Follow-up on {latest.get('event_id', 'latest update')}: supplier confirmed revised ETA / stock check for {proj['base_mpn']}"
+                    }
+            return {"ghost_text": "Supplier confirmed revised sample ETA (+2 weeks); verify plant stock cover"}
+
+    return {"kind": kind, "can_apply": can_apply, "explanation": "No inline insight available.", "draft_message": ""}
