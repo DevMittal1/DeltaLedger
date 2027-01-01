@@ -2335,8 +2335,52 @@ window.addEventListener("keydown", (e) => {
   }
 });
 
+function renderAppShellSkeleton() {
+  const bar = document.getElementById("breadcrumb-bar");
+  if (bar && !bar.children.length) {
+    bar.innerHTML = `<div class="h-3.5 w-24 bg-slate-200 rounded animate-pulse"></div>`;
+  }
+  const tree = document.getElementById("folder-tree");
+  if (tree && !tree.children.length) {
+    tree.innerHTML = `<div class="space-y-2 py-1 animate-pulse">${["w-4/5", "w-3/4", "w-11/12", "w-5/6", "w-4/5", "w-10/12", "w-3/4"]
+      .map((w) => `<div class="h-7 px-2.5 rounded-lg bg-slate-100 flex items-center"><div class="h-2.5 ${w} bg-slate-200 rounded"></div></div>`)
+      .join("")}</div>`;
+  }
+  const pane = document.getElementById("main-pane");
+  if (pane) {
+    pane.innerHTML = `
+      <div class="max-w-7xl mx-auto space-y-4 animate-pulse">
+        <div class="flex items-center justify-between gap-3">
+          <div class="space-y-2">
+            <div class="h-5 w-44 bg-slate-200 rounded"></div>
+            <div class="h-3 w-80 bg-slate-200/80 rounded"></div>
+          </div>
+          <div class="flex gap-2">
+            <div class="h-8 w-28 bg-slate-200 rounded-lg"></div>
+            <div class="h-8 w-28 bg-slate-200 rounded-lg"></div>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div class="lg:col-span-5 bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+            <div class="h-3.5 w-32 bg-slate-200 rounded"></div>
+            <div class="h-14 bg-slate-100 rounded-lg"></div>
+            <div class="h-14 bg-slate-100 rounded-lg"></div>
+            <div class="h-14 bg-slate-100 rounded-lg"></div>
+          </div>
+          <div class="lg:col-span-7 bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+            <div class="h-3.5 w-48 bg-slate-200 rounded"></div>
+            <div class="h-32 bg-slate-100 rounded-lg"></div>
+            <div class="h-20 bg-slate-100 rounded-lg"></div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+}
+
 async function loadWorkspaceWithFeedback() {
   const pane = document.getElementById("main-pane");
+  renderAppShellSkeleton();
   try {
     await refreshWorkspace();
   } catch (err) {
@@ -2359,6 +2403,7 @@ async function initAuthAndWorkspace() {
     openAuthModal("signin");
     return;
   }
+  renderAppShellSkeleton();
   try {
     const me = await api("/api/auth/me");
     state.user = me.user;
