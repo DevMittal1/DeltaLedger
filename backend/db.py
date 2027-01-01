@@ -65,17 +65,20 @@ def _is_postgres(db_path: Optional[str] = None) -> bool:
     return url.startswith("postgresql://")
 
 
-def _translate_sql_for_pg(sql: str) -> str:
+def _translate_sql_for_pg(sql: str, *, escape_percent: bool = False) -> str:
     """Translate SQLite-dialect queries to PostgreSQL cleanly."""
-    out = sql.replace(
-        "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')",
+    out = re.sub(
+        r"strftime\(\s*'%Y-%m-%dT%H:%M:%SZ'\s*,\s*'now'\s*\)",
         "to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')",
+        sql,
+        flags=re.IGNORECASE,
     )
     if re.search(r"\bINSERT\s+OR\s+IGNORE\s+INTO\b", out, re.IGNORECASE):
         out = re.sub(r"\bINSERT\s+OR\s+IGNORE\s+INTO\b", "INSERT INTO", out, flags=re.IGNORECASE)
         out = out.rstrip().rstrip(";") + " ON CONFLICT DO NOTHING"
 
     # Replace ? placeholders outside single-quoted string literals with %s
+    # and escape literal % when executing with params so psycopg doesn't treat them as placeholders.
     parts: list[str] = []
     in_sq = False
     i = 0
@@ -86,6 +89,8 @@ def _translate_sql_for_pg(sql: str) -> str:
             parts.append(ch)
         elif ch == "?" and not in_sq:
             parts.append("%s")
+        elif ch == "%" and escape_percent:
+            parts.append("%%")
         else:
             parts.append(ch)
         i += 1
@@ -99,9 +104,10 @@ class _PgConnWrapper:
         self._conn = pg_conn
 
     def execute(self, sql: str, params: Sequence[Any] | Tuple[Any, ...] = ()) -> Any:
-        pg_sql = _translate_sql_for_pg(sql)
+        has_params = bool(params)
+        pg_sql = _translate_sql_for_pg(sql, escape_percent=has_params)
         cur = self._conn.cursor(row_factory=dict_row)
-        cur.execute(pg_sql, tuple(params) if params else None)
+        cur.execute(pg_sql, tuple(params) if has_params else None)
         return cur
 
     def commit(self) -> None:

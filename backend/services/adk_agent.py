@@ -13,6 +13,8 @@ import os
 from typing import Any, Dict, List, Optional
 
 from google.adk.agents import LlmAgent
+from google.adk.agents.context_cache_config import ContextCacheConfig
+from google.adk.apps import App
 from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from google.genai import types
@@ -305,7 +307,12 @@ root_agent = LlmAgent(
 )
 
 _session_service = InMemorySessionService()
-_runner = Runner(agent=root_agent, app_name="deltaledger", session_service=_session_service)
+_app = App(
+    name="deltaledger",
+    root_agent=root_agent,
+    context_cache_config=ContextCacheConfig(),
+)
+_runner = Runner(app=_app, session_service=_session_service)
 
 
 async def _run_adk_async(prompt: str, user_id: str, session_id: str) -> str:
