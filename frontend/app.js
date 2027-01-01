@@ -1150,6 +1150,14 @@ function renderPlantDataView(pane) {
           <button id="btn-pd-recalc" class="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium shadow-xs">Recalculate Active PCNs</button>
         </div>` : ""}
       </div>
+      ${canEdit ? `
+        <div id="pd-dropzone" class="rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/70 hover:border-blue-400 transition p-4 flex flex-wrap items-center justify-between gap-3">
+          <div class="text-xs text-slate-600">
+            <span class="font-semibold text-slate-800">Drop multiple Plant Data exports here</span>
+            <span class="text-slate-500 ml-1">(.csv, .tsv, nested EMS .json — auto-detects headers &amp; quarantines #REF!/NULL)</span>
+          </div>
+          <label class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-blue-700 cursor-pointer shadow-xs">+ Drop / Select Files<input id="pd-multi-file" type="file" multiple accept=".csv,.tsv,.json,.txt" class="hidden" /></label>
+        </div>` : ""}
       ${f && f.anomalies && f.anomalies.length ? `
         <div class="rounded-xl bg-amber-50 border border-amber-200 p-3.5 text-xs text-amber-950">
           <strong class="uppercase tracking-wider text-[11px]">Quarantined Data Anomalies (${f.anomalies.length}) — Never Coerced to 0:</strong>
@@ -1173,6 +1181,30 @@ function renderPlantDataView(pane) {
 
   const upBtn = pane.querySelector("#btn-pd-upload");
   if (upBtn) upBtn.addEventListener("click", () => document.getElementById("plant-table-modal").classList.remove("hidden"));
+  const uploadPlantFiles = async (files) => {
+    const arr = Array.from(files || []);
+    if (!arr.length) return;
+    let totalRows = 0;
+    let totalAnom = 0;
+    for (const file of arr) {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await api("/api/plant-data/upload", { method: "POST", body: fd });
+      totalRows += res.rows || 0;
+      totalAnom += (res.anomalies || []).length;
+    }
+    showToast(`Ingested ${arr.length} plant file(s): ${totalRows} row(s), ${totalAnom} anomaly(ies).`, "ok");
+    await refreshWorkspace();
+    navigate({ type: "plant_data", dataFile: arr[arr.length - 1].name });
+  };
+  const pdMulti = pane.querySelector("#pd-multi-file");
+  if (pdMulti) pdMulti.addEventListener("change", (e) => uploadPlantFiles(e.target.files));
+  const pdDz = pane.querySelector("#pd-dropzone");
+  if (pdDz) {
+    pdDz.addEventListener("dragover", (e) => { e.preventDefault(); pdDz.classList.add("border-blue-500", "bg-blue-50/40"); });
+    pdDz.addEventListener("dragleave", () => pdDz.classList.remove("border-blue-500", "bg-blue-50/40"));
+    pdDz.addEventListener("drop", (e) => { e.preventDefault(); pdDz.classList.remove("border-blue-500", "bg-blue-50/40"); uploadPlantFiles(e.dataTransfer.files); });
+  }
   const recBtn = pane.querySelector("#btn-pd-recalc");
   if (recBtn) recBtn.addEventListener("click", async () => {
     const res = await api("/api/plant-data/sync", { method: "POST" });
@@ -1687,13 +1719,30 @@ document.getElementById("new-pcn-form").addEventListener("submit", async (e) => 
 
 document.getElementById("btn-close-plant-modal").addEventListener("click", () => document.getElementById("plant-table-modal").classList.add("hidden"));
 document.getElementById("btn-cancel-plant-modal").addEventListener("click", () => document.getElementById("plant-table-modal").classList.add("hidden"));
-document.getElementById("pt-file").addEventListener("change", (e) => {
-  const f = e.target.files[0];
-  if (!f) return;
-  document.getElementById("pt-name").value = f.name;
-  const r = new FileReader();
-  r.onload = () => { document.getElementById("pt-raw").value = String(r.result || ""); };
-  r.readAsText(f);
+document.getElementById("pt-file").addEventListener("change", async (e) => {
+  const files = Array.from(e.target.files || []);
+  if (!files.length) return;
+  if (files.length === 1) {
+    const f = files[0];
+    document.getElementById("pt-name").value = f.name;
+    const r = new FileReader();
+    r.onload = () => { document.getElementById("pt-raw").value = String(r.result || ""); };
+    r.readAsText(f);
+    return;
+  }
+  let totalRows = 0;
+  let totalAnom = 0;
+  for (const f of files) {
+    const fd = new FormData();
+    fd.append("file", f);
+    const res = await api("/api/plant-data/upload", { method: "POST", body: fd });
+    totalRows += res.rows || 0;
+    totalAnom += (res.anomalies || []).length;
+  }
+  document.getElementById("plant-table-modal").classList.add("hidden");
+  showToast(`Ingested ${files.length} plant file(s): ${totalRows} row(s), ${totalAnom} anomaly(ies).`, "ok");
+  await refreshWorkspace();
+  navigate({ type: "plant_data", dataFile: files[files.length - 1].name });
 });
 document.getElementById("btn-save-plant-table").addEventListener("click", async () => {
   const table_name = document.getElementById("pt-name").value.trim() || "Plant_Data.csv";
