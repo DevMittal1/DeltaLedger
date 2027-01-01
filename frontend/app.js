@@ -64,6 +64,32 @@ function showToast(msg, tone = "info") {
   setTimeout(() => el.remove(), 3600);
 }
 
+let _inFlightRequests = 0;
+function _setGlobalLoading(delta) {
+  _inFlightRequests = Math.max(0, _inFlightRequests + delta);
+  const bar = document.getElementById("top-progress-bar");
+  if (bar) bar.classList.toggle("hidden", _inFlightRequests === 0);
+}
+
+async function withButtonLoading(btn, fn) {
+  if (!btn) return fn();
+  if (btn.disabled) return;
+  const origHtml = btn.innerHTML;
+  const origWidth = btn.offsetWidth;
+  btn.disabled = true;
+  if (origWidth) btn.style.minWidth = `${origWidth}px`;
+  btn.classList.add("opacity-75", "cursor-not-allowed");
+  btn.innerHTML = `<span class="inline-flex items-center justify-center gap-1.5"><svg class="w-3 h-3 animate-spin" viewBox="0 0 24 24" fill="none"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path></svg><span>${esc(btn.textContent.trim())}</span></span>`;
+  try {
+    return await fn();
+  } finally {
+    btn.disabled = false;
+    btn.style.minWidth = "";
+    btn.classList.remove("opacity-75", "cursor-not-allowed");
+    btn.innerHTML = origHtml;
+  }
+}
+
 async function api(path, opts = {}) {
   const headers = new Headers(opts.headers || {});
   if (state.token) {
@@ -72,25 +98,40 @@ async function api(path, opts = {}) {
   if (opts.body && !(opts.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  const res = await fetch(path, { ...opts, headers });
-  if (!res.ok) {
-    let msg = `HTTP ${res.status}`;
-    try {
-      const err = await res.json();
-      msg = err.detail || msg;
-    } catch (_) {}
-    if (res.status === 401 && !path.startsWith("/api/auth/")) {
-      state.token = "";
-      state.user = null;
-      localStorage.removeItem(AUTH_TOKEN_KEY);
-      renderAuthUI();
-      openAuthModal("signin");
-    } else {
-      showToast(msg, "warn");
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs || 20000);
+  _setGlobalLoading(1);
+  try {
+    const res = await fetch(path, { ...opts, headers, cache: "no-store", signal: opts.signal || ctrl.signal });
+    if (!res.ok) {
+      let msg = `HTTP ${res.status}`;
+      try {
+        const err = await res.json();
+        msg = err.detail || msg;
+      } catch (_) {}
+      if (res.status === 401 && !path.startsWith("/api/auth/")) {
+        state.token = "";
+        state.user = null;
+        localStorage.removeItem(AUTH_TOKEN_KEY);
+        renderAuthUI();
+        openAuthModal("signin");
+      } else {
+        showToast(msg, "warn");
+      }
+      throw new Error(msg);
     }
-    throw new Error(msg);
+    return await res.json();
+  } catch (err) {
+    if (err && err.name === "AbortError") {
+      const msg = "Request timed out — please retry.";
+      showToast(msg, "warn");
+      throw new Error(msg);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    _setGlobalLoading(-1);
   }
-  return res.json();
 }
 
 async function refreshWorkspace() {
@@ -1209,11 +1250,11 @@ function renderPlantDataView(pane) {
     pdDz.addEventListener("drop", (e) => { e.preventDefault(); pdDz.classList.remove("border-blue-500", "bg-blue-50/40"); uploadPlantFiles(e.dataTransfer.files); });
   }
   const recBtn = pane.querySelector("#btn-pd-recalc");
-  if (recBtn) recBtn.addEventListener("click", async () => {
+  if (recBtn) recBtn.addEventListener("click", () => withButtonLoading(recBtn, async () => {
     const res = await api("/api/plant-data/sync", { method: "POST" });
     showToast(`Delta sync emitted ${res.synced_events} PLANT_SYNC event(s).`, "ok");
     await refreshWorkspace();
-  });
+  }));
   if (f && canEdit) {
     pane.querySelectorAll("[data-ai-bad]").forEach((btn) =>
       btn.addEventListener("click", (e) => {
@@ -1623,13 +1664,13 @@ document.getElementById("btn-close-invite").addEventListener("click", () => {
   m.classList.add("hidden");
   m.classList.remove("flex");
 });
-document.getElementById("btn-generate-invite").addEventListener("click", async () => {
+document.getElementById("btn-generate-invite").addEventListener("click", (e) => withButtonLoading(e.currentTarget, async () => {
   const role = document.getElementById("invite-role-select").value;
   const res = await api("/api/auth/invites", { method: "POST", body: JSON.stringify({ role }) });
   document.getElementById("invite-generated-code").textContent = res.invite_code;
   document.getElementById("invite-generated-box").classList.remove("hidden");
   await loadInvites();
-});
+}));
 document.getElementById("btn-copy-invite").addEventListener("click", () => {
   const code = document.getElementById("invite-generated-code").textContent;
   if (code) navigator.clipboard?.writeText(code);
@@ -1664,20 +1705,22 @@ document.getElementById("auth-form").addEventListener("submit", async (e) => {
         invite_code: document.getElementById("auth-invite-code").value.trim() || null,
       }
     : { email, password };
-  try {
-    const endpoint = authMode === "signup" ? "/api/auth/signup" : "/api/auth/signin";
-    const data = await api(endpoint, { method: "POST", body: JSON.stringify(payload) });
-    state.token = data.token;
-    state.user = data.user;
-    localStorage.setItem(AUTH_TOKEN_KEY, data.token);
-    renderAuthUI();
-    closeAuthModal();
-    showToast(`Signed in as ${data.user.name} (${data.user.role}).`, "info");
-    await refreshWorkspace();
-  } catch (err) {
-    errBox.textContent = err.message || "Authentication failed";
-    errBox.classList.remove("hidden");
-  }
+  await withButtonLoading(document.getElementById("auth-submit-btn"), async () => {
+    try {
+      const endpoint = authMode === "signup" ? "/api/auth/signup" : "/api/auth/signin";
+      const data = await api(endpoint, { method: "POST", body: JSON.stringify(payload) });
+      state.token = data.token;
+      state.user = data.user;
+      localStorage.setItem(AUTH_TOKEN_KEY, data.token);
+      renderAuthUI();
+      closeAuthModal();
+      showToast(`Signed in as ${data.user.name} (${data.user.role}).`, "info");
+      await loadWorkspaceWithFeedback();
+    } catch (err) {
+      errBox.textContent = err.message || "Authentication failed";
+      errBox.classList.remove("hidden");
+    }
+  });
 });
 
 document.getElementById("btn-mobile-menu").addEventListener("click", () => {
@@ -1788,7 +1831,7 @@ document.getElementById("pt-file").addEventListener("change", async (e) => {
   await refreshWorkspace();
   navigate({ type: "plant_data", dataFile: files[files.length - 1].name });
 });
-document.getElementById("btn-save-plant-table").addEventListener("click", async () => {
+document.getElementById("btn-save-plant-table").addEventListener("click", (e) => withButtonLoading(e.currentTarget, async () => {
   const table_name = document.getElementById("pt-name").value.trim() || "Plant_Data.csv";
   const raw_text = document.getElementById("pt-raw").value;
   const res = await api("/api/plant-data/paste", { method: "POST", body: JSON.stringify({ table_name, raw_text }) });
@@ -1796,7 +1839,7 @@ document.getElementById("btn-save-plant-table").addEventListener("click", async 
   showToast(`Normalized ${res.rows} row(s), ${res.anomalies.length} anomaly(ies).`, "ok");
   await refreshWorkspace();
   navigate({ type: "plant_data", dataFile: table_name });
-});
+}));
 
 document.getElementById("btn-open-task-modal").addEventListener("click", () => openTaskModal());
 document.getElementById("btn-close-task-modal").addEventListener("click", () => document.getElementById("task-modal").classList.add("hidden"));
@@ -2292,25 +2335,40 @@ window.addEventListener("keydown", (e) => {
   }
 });
 
+async function loadWorkspaceWithFeedback() {
+  const pane = document.getElementById("main-pane");
+  try {
+    await refreshWorkspace();
+  } catch (err) {
+    if (pane) {
+      pane.innerHTML = `
+        <div class="max-w-xl mx-auto mt-10 p-6 bg-white rounded-xl border border-rose-200 shadow-xs space-y-3 text-xs">
+          <div class="font-semibold text-rose-800 text-sm">Failed to load workspace</div>
+          <div class="text-slate-600 mono">${esc(err?.message || "Unknown error")}</div>
+          <button id="btn-retry-workspace" type="button" class="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold">Retry</button>
+        </div>
+      `;
+      document.getElementById("btn-retry-workspace")?.addEventListener("click", loadWorkspaceWithFeedback);
+    }
+  }
+}
+
 async function initAuthAndWorkspace() {
   renderAuthUI();
   if (!state.token) {
     openAuthModal("signin");
     return;
   }
-  const pane = document.getElementById("main-pane");
-  if (pane) {
-    pane.innerHTML = `<div class="max-w-5xl mx-auto p-6 bg-white rounded-xl border border-slate-200">${shimmerSkeleton(4)}</div>`;
-  }
   try {
     const me = await api("/api/auth/me");
     state.user = me.user;
     renderAuthUI();
     closeAuthModal();
-    await refreshWorkspace();
   } catch (_) {
     openAuthModal("signin");
+    return;
   }
+  await loadWorkspaceWithFeedback();
 }
 
 initAuthAndWorkspace();

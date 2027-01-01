@@ -17,9 +17,18 @@
     .tree-scroll::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 999px; }
     .fade-in { animation: fadeIn 140ms ease-out; }
     @keyframes fadeIn { from { opacity: 0; transform: translateY(2px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes progressSweep {
+      0% { transform: translateX(-100%); }
+      50% { transform: translateX(60%); }
+      100% { transform: translateX(220%); }
+    }
+    .progress-sweep { animation: progressSweep 1.2s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
   </style>
 </head>
 <body class="h-screen overflow-hidden flex flex-col bg-slate-50 text-slate-900">
+  <div id="top-progress-bar" class="fixed top-0 left-0 right-0 h-[3px] bg-blue-100/60 z-50 hidden overflow-hidden pointer-events-none">
+    <div class="h-full w-2/5 bg-blue-600 rounded-full progress-sweep shadow-[0_0_8px_rgba(37,99,235,0.6)]"></div>
+  </div>
 
   <!-- TOP BAR -->
   <header class="h-14 shrink-0 bg-white border-b border-slate-200 px-3 sm:px-4 flex items-center justify-between gap-2 z-20">
